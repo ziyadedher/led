@@ -251,7 +251,7 @@ pub struct ServerCaps {
 
 /// How long a "column missing" answer is trusted before re-probing.
 /// One extra 400 per hour is negligible next to a full-row pull.
-const CAPS_RECHECK_PERIOD: Duration = Duration::from_secs(60 * 60);
+const CAPS_RECHECK_PERIOD: Duration = Duration::from_hours(1);
 
 impl ServerCaps {
     /// Forget a stale negative answer so the next probe asks again.
