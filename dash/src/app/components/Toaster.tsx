@@ -6,6 +6,8 @@ import {
   InformationCircleIcon,
   XMarkIcon,
 } from "@heroicons/react/20/solid";
+import { useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
 import { FOCUS_RING } from "./ui";
 
@@ -15,14 +17,29 @@ import { dismissToast, useToasts } from "@/utils/toast";
  * Toast stack. Two live regions: polite for confirmations, assertive
  * (role=alert) for failures. Sits above the mobile dock (which pads
  * for the home indicator) and bottom-centre on desktop.
+ *
+ * Portaled to a direct child of <body>, above dialogs: a Headless UI
+ * Dialog marks the page tree inert and stacks over it, which hid
+ * (and disabled) error/Retry toasts raised from inside the React and
+ * Doodle sheets. Body-level siblings are left interactive, and Headless
+ * UI treats clicks there as inside the dialog, so tapping Retry doesn't
+ * dismiss the open sheet.
  */
+const noopSubscribe = () => () => {};
+
 export function Toaster() {
   const toasts = useToasts();
+  const mounted = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
   const polite = toasts.filter((t) => t.tone !== "error");
   const errors = toasts.filter((t) => t.tone === "error");
+  if (!mounted) return null;
 
-  return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-4 lg:bottom-6">
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6">
       <div role="alert" className="contents">
         {errors.map((t) => (
           <ToastCard key={t.id} toast={t} />
@@ -33,7 +50,8 @@ export function Toaster() {
           <ToastCard key={t.id} toast={t} />
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

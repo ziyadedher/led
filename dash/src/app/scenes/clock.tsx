@@ -215,7 +215,7 @@ export function TimezoneSelect({
           aria-label="Timezone"
           displayValue={() => display}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-10 w-full rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 pr-8 font-mono text-[14px] coarse:h-11 text-(--color-text) focus:border-(--color-accent) focus:outline-none"
+          className="h-10 w-full rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 pr-8 font-mono text-[16px] sm:text-[14px] coarse:h-11 text-(--color-text) focus:border-(--color-accent) focus:outline-none"
           spellCheck={false}
         />
         <ComboboxButton

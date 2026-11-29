@@ -110,7 +110,7 @@ export function ModeGallery({
           }}
           placeholder="Search modes (fire, clock, draw…)"
           aria-label="Search modes"
-          className="h-11 w-full rounded-full border border-(--color-border) bg-(--color-bg)/70 pr-12 pl-10 text-[15px] text-(--color-text) placeholder:text-(--color-text-faint) focus:border-(--color-accent) focus:ring-2 focus:ring-(--color-accent-fade) focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-11 w-full rounded-full border border-(--color-border) bg-(--color-bg)/70 pr-12 pl-10 text-[16px] sm:text-[15px] text-(--color-text) placeholder:text-(--color-text-faint) focus:border-(--color-accent) focus:ring-2 focus:ring-(--color-accent-fade) focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {query ? (
           <button

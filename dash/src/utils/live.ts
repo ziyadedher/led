@@ -256,43 +256,125 @@ const topic = (panelId: string) => `driver:${panelId}`;
 const joined = new Map<string, RealtimeChannel>();
 
 /**
+ * One shared, ref-counted channel per panel. realtime-js's `channel()`
+ * hands back any registered channel with the same topic — including
+ * one still mid-leave after an async `removeChannel` — and
+ * `.subscribe()` on that is a no-op whose callback never fires. A quick
+ * A → B → A panel switch (or StrictMode's double mount) then left the
+ * live channel dead and every doodle batch on REST. So: reuse the live
+ * channel across remounts, release it only after a short grace period
+ * once the last user leaves, and never open a topic until its previous
+ * leave has finished. (The topic can't be made unique like
+ * useRealtimeRevalidation's: the driver listens on `driver:<id>`.)
+ */
+type SharedChannel = {
+  ch: RealtimeChannel | null;
+  refs: number;
+  up: boolean;
+  subs: Set<(up: boolean) => void>;
+  releaseTimer: ReturnType<typeof setTimeout> | null;
+};
+const shared = new Map<string, SharedChannel>();
+const leaving = new Map<string, Promise<unknown>>();
+const RELEASE_GRACE_MS = 2_000;
+
+function markUp(panelId: string, entry: SharedChannel, up: boolean) {
+  entry.up = up;
+  if (up && entry.ch) joined.set(panelId, entry.ch);
+  else joined.delete(panelId);
+  entry.subs.forEach((f) => f(up));
+}
+
+function leave(panelId: string, ch: RealtimeChannel) {
+  const p = realtimeClient.removeChannel(ch).catch(() => {});
+  leaving.set(panelId, p);
+  void p.finally(() => {
+    if (leaving.get(panelId) === p) leaving.delete(panelId);
+  });
+}
+
+function openShared(panelId: string, entry: SharedChannel) {
+  const pending = leaving.get(panelId);
+  if (pending) {
+    void pending.then(() => {
+      if (shared.get(panelId) === entry && !entry.ch) openShared(panelId, entry);
+    });
+    return;
+  }
+  // Defensive: a same-topic channel registered elsewhere would be
+  // handed back instead of a fresh one. Let it finish leaving first.
+  const stale = realtimeClient
+    .getChannels()
+    .find((c) => c.topic === `realtime:${topic(panelId)}`);
+  if (stale) {
+    leave(panelId, stale);
+    openShared(panelId, entry);
+    return;
+  }
+  const ch = realtimeClient
+    .channel(topic(panelId), { config: { broadcast: { self: false, ack: false } } })
+    .on("broadcast", { event: "overlay" }, ({ payload }) => {
+      if (!isOverlayEvent(payload)) return;
+      emitOverlay(panelId, { ...payload, text: sanitizeText(payload.text) }, "remote");
+    })
+    .on("broadcast", { event: "doodle" }, ({ payload }) => {
+      const s = payload as DoodleStroke;
+      if (!s || !Array.isArray(s.p)) return;
+      doodleFor(panelId).apply(s, Date.now());
+      emitDoodle(panelId);
+    });
+  entry.ch = ch;
+  ch.subscribe((status) => {
+    if (shared.get(panelId) !== entry || entry.ch !== ch) return;
+    if (status === "SUBSCRIBED") markUp(panelId, entry, true);
+    else if (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT")
+      markUp(panelId, entry, false);
+  });
+}
+
+function acquireChannel(panelId: string, onUp: (up: boolean) => void): () => void {
+  let entry = shared.get(panelId);
+  if (!entry) {
+    entry = { ch: null, refs: 0, up: false, subs: new Set(), releaseTimer: null };
+    shared.set(panelId, entry);
+    openShared(panelId, entry);
+  }
+  const e = entry;
+  if (e.releaseTimer) {
+    clearTimeout(e.releaseTimer);
+    e.releaseTimer = null;
+  }
+  e.refs += 1;
+  e.subs.add(onUp);
+  onUp(e.up);
+  return () => {
+    e.subs.delete(onUp);
+    e.refs -= 1;
+    if (e.refs > 0) return;
+    e.releaseTimer = setTimeout(() => {
+      if (e.refs > 0 || shared.get(panelId) !== e) return;
+      shared.delete(panelId);
+      joined.delete(panelId);
+      const ch = e.ch;
+      e.ch = null;
+      if (ch) leave(panelId, ch);
+    }, RELEASE_GRACE_MS);
+  };
+}
+
+/**
  * Join the panel's Broadcast topic while mounted: receive reactions /
  * doodles other people send (so every open dash sees them), and get a
  * websocket to stream our own doodle strokes on. Returns whether the
  * channel is up.
  */
 export function useLiveChannel(panelId: string): boolean {
-  const [up, setUp] = useState(false);
+  const [state, setState] = useState({ id: "", up: false });
   useEffect(() => {
     if (!panelId) return;
-    const ch = realtimeClient
-      .channel(topic(panelId), { config: { broadcast: { self: false, ack: false } } })
-      .on("broadcast", { event: "overlay" }, ({ payload }) => {
-        if (!isOverlayEvent(payload)) return;
-        emitOverlay(panelId, { ...payload, text: sanitizeText(payload.text) }, "remote");
-      })
-      .on("broadcast", { event: "doodle" }, ({ payload }) => {
-        const s = payload as DoodleStroke;
-        if (!s || !Array.isArray(s.p)) return;
-        doodleFor(panelId).apply(s, Date.now());
-        emitDoodle(panelId);
-      })
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          joined.set(panelId, ch);
-          setUp(true);
-        } else if (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          joined.delete(panelId);
-          setUp(false);
-        }
-      });
-    return () => {
-      joined.delete(panelId);
-      setUp(false);
-      void realtimeClient.removeChannel(ch);
-    };
+    return acquireChannel(panelId, (up) => setState({ id: panelId, up }));
   }, [panelId]);
-  return up;
+  return state.id === panelId && state.up;
 }
 
 /** POST to Realtime's REST broadcast endpoint: one request fans out to every panel. */

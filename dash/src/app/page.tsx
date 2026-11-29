@@ -94,10 +94,13 @@ export default function Page() {
 
   // The active panel's mode_config, fetched separately from the light
   // index and only when it actually moved (egress).
-  const config = panels.config.useSWR(panelId, activePanel?.last_updated);
-  const rawConfig = config.data?.config;
+  const config = panels.config.useSWR(panelId, activePanel);
+  // Gate on having a config for the current mode, NOT on freshness: a
+  // foreign write (brightness from another tab, MCP) must not unmount
+  // the editor and throw away its local state while a refetch runs.
+  const configReady = activeMode === "text" || config.ready;
+  const rawConfig = config.ready ? config.data?.config : undefined;
   const activeConfig = useMemo(() => scene.parse(rawConfig), [scene, rawConfig]);
-  const configReady = activeMode === "text" || config.fresh;
 
   /* ── text composer state ─────────────────────────────────────── */
   const [message, setMessage] = useState("");
@@ -146,7 +149,11 @@ export default function Page() {
     panelId,
     panelName: activePanel?.name ?? "panel",
     current: activeMode,
-    currentConfig: (rawConfig as Record<string, unknown> | null | undefined) ?? null,
+    // Only a config known to belong to the current mode is snapshot;
+    // otherwise switchTo fetches the row before overwriting it.
+    currentConfig: config.ready
+      ? ((rawConfig as Record<string, unknown> | null | undefined) ?? {})
+      : null,
     configAt: config.data?.at,
     offline,
   });
@@ -276,7 +283,13 @@ export default function Page() {
       <div className="h-4 w-24 animate-pulse rounded bg-white/5" />
       <div className="h-9 animate-pulse rounded-(--radius-control) bg-white/5" />
       <div className="h-9 animate-pulse rounded-(--radius-control) bg-white/5" />
-      <p className="text-[13px] text-(--color-text-faint)">Loading {meta.label} settings…</p>
+      {config.error && !config.data ? (
+        <p role="alert" className="text-[13px] text-(--color-danger)">
+          Couldn&apos;t load {meta.label} settings. Retrying…
+        </p>
+      ) : (
+        <p className="text-[13px] text-(--color-text-faint)">Loading {meta.label} settings…</p>
+      )}
     </div>
   );
 
@@ -528,7 +541,18 @@ export default function Page() {
               onOpenDoodle={openDoodle}
             />
           </Sheet>
-          <DoodleSheet open={doodleOpen} onClose={() => setDoodleOpen(false)} panel={activePanel} />
+          <DoodleSheet
+            open={doodleOpen}
+            onClose={() => setDoodleOpen(false)}
+            panel={activePanel}
+            onSave={(cfg) =>
+              switchTo("paint", {
+                config: cfg,
+                force: true,
+                successMessage: `Saved to ${activePanel.name} as a painting.`,
+              })
+            }
+          />
         </>
       ) : null}
 

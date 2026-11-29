@@ -182,7 +182,7 @@ function CoordInput({
         autoComplete="off"
         inputMode="decimal"
         aria-label={`Observer ${label === "lat" ? "latitude" : "longitude"} in degrees`}
-        className="h-10 w-24 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-2.5 text-right font-mono text-[14px] coarse:h-11 tabular-nums text-(--color-text) focus:border-(--color-accent) focus:outline-none"
+        className="h-10 w-24 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-2.5 text-right font-mono text-[16px] sm:text-[14px] coarse:h-11 tabular-nums text-(--color-text) focus:border-(--color-accent) focus:outline-none"
       />
     </label>
   );

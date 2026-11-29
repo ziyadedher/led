@@ -130,7 +130,7 @@ export function SolidColorPicker({
           autoCapitalize="characters"
           autoComplete="off"
           inputMode="text"
-          className="h-10 min-w-0 flex-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 font-mono text-[14px] uppercase tracking-wider text-(--color-text) focus:border-(--color-accent) focus:outline-none focus:ring-0 coarse:h-11"
+          className="h-10 min-w-0 flex-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 font-mono text-[16px] sm:text-[14px] uppercase tracking-wider text-(--color-text) focus:border-(--color-accent) focus:outline-none focus:ring-0 coarse:h-11"
           placeholder="#RRGGBB"
           maxLength={7}
           aria-label="Hex color"

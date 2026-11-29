@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Sheet } from "./Sheet";
 import { FOCUS_RING } from "./ui";
 
-import { panels, type PanelIndexRow } from "@/utils/actions";
+import { type PanelIndexRow } from "@/utils/actions";
 import {
   clearDoodle,
   DOODLE_SIZE,
@@ -14,7 +14,6 @@ import {
   onLive,
   sendStroke,
 } from "@/utils/live";
-import { pushToast, runWrite } from "@/utils/toast";
 
 const INKS: { label: string; rgb: [number, number, number] }[] = [
   { label: "Amber", rgb: [255, 138, 44] },
@@ -36,7 +35,8 @@ const FLUSH_MS = 50;
  * Broadcast as you draw and appears on the panel over the current
  * scene (dimmed underneath); it fades 30 s after you stop. Nothing is
  * saved unless you tap "Save as painting", which writes it once as the
- * panel's paint mode.
+ * panel's paint mode through `onSave` (the page's mode switch, so the
+ * outgoing config is snapshot first and the toast offers Undo).
  *
  * Pure canvas + pointer events: no WebAssembly needed, so this is the
  * most capable control on browsers without it.
@@ -45,10 +45,13 @@ export function DoodleSheet({
   open,
   onClose,
   panel,
+  onSave,
 }: {
   open: boolean;
   onClose: () => void;
   panel: PanelIndexRow;
+  /** Write the paint config; resolves true on success (it reports its own errors). */
+  onSave: (config: Record<string, unknown>) => Promise<boolean>;
 }) {
   const [ink, setInk] = useState(INKS[0].rgb);
   const [size, setSize] = useState(2);
@@ -144,21 +147,16 @@ export function DoodleSheet({
       bitmap[i + 3] = 255;
     }
     setSaving(true);
-    const ok = await runWrite(
-      () =>
-        panels.setMode.call(panel.id, "paint", {
-          width: DOODLE_SIZE,
-          height: DOODLE_SIZE,
-          bitmap,
-          color: { r: ink[0], g: ink[1], b: ink[2] },
-        }),
-      `Couldn't save the drawing to ${panel.name}.`,
-    );
+    const ok = await onSave({
+      width: DOODLE_SIZE,
+      height: DOODLE_SIZE,
+      bitmap,
+      color: { r: ink[0], g: ink[1], b: ink[2] },
+    });
     setSaving(false);
     if (ok) {
       // The painting now shows it; drop the live layer on top.
       clearDoodle(panel.id);
-      pushToast(`Saved to ${panel.name} as a painting.`, { tone: "success" });
       onClose();
     }
   };

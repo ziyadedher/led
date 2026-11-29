@@ -119,6 +119,16 @@ const broadcast = async (panelIds: string[], event: string, payloads: unknown[])
   if (!res.ok) throw new Error(`Realtime broadcast failed: ${res.status} ${res.statusText}`);
 };
 
+/**
+ * Doodle burst limits. Each stroke is one Broadcast message per target
+ * panel, sent in one REST call: Supabase Realtime throttles a project
+ * at ~100 msgs/s (Free), and the driver's realtime → render channel
+ * holds 64 events (`live::CHANNEL_CAPACITY`), shared with anyone
+ * drawing from the dash at the same time. Stay well inside both.
+ */
+const DOODLE_MAX_STROKES = 32;
+const DOODLE_MAX_MESSAGES = 96;
+
 const OVERLAY_KINDS = [
   "hearts",
   "confetti",
@@ -1560,7 +1570,10 @@ const handler = createMcpHandler(
                 width: z.number().int().min(1).max(3).optional().describe("Brush size in pixels (default 1)."),
               }),
             )
-            .max(64),
+            .max(DOODLE_MAX_STROKES)
+            .describe(
+              `At most ${DOODLE_MAX_STROKES} strokes, and at most ${DOODLE_MAX_MESSAGES} strokes × panels per call (each stroke is one Realtime message per panel). Prefer fewer, longer polylines.`,
+            ),
           clear: z.boolean().optional().describe("Wipe the existing doodle first."),
         },
         annotations: {
@@ -1574,6 +1587,11 @@ const handler = createMcpHandler(
         if (strokes.length === 0 && !clear) return err("Pass at least one stroke, or clear=true.");
         const targets = await panelTargets(name);
         if (targets.length === 0) return err(`No panel named '${name}'. Try list_panels.`);
+        const messages = Math.max(1, strokes.length) * targets.length;
+        if (messages > DOODLE_MAX_MESSAGES)
+          return err(
+            `That's ${messages} Realtime messages (${strokes.length} strokes × ${targets.length} panels); the limit is ${DOODLE_MAX_MESSAGES} per call so none get throttled. Use fewer, longer strokes or target one panel.`,
+          );
         let seq = Math.floor(Math.random() * 1e6);
         const payloads: unknown[] = strokes.map((st, i) => ({
           seq: ++seq,

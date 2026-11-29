@@ -81,7 +81,7 @@ export function CityComposer({ panelId, config }: { panelId: string; config: Cit
               if (!Number.isFinite(n)) return;
               update({ ...draft, seed: clampNum(n, 0, U32_MAX, draft.seed, true) });
             }}
-            className={`h-10 w-36 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 font-mono text-[14px] text-(--color-text) coarse:h-11 ${FOCUS_RING}`}
+            className={`h-10 w-36 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 font-mono text-[16px] sm:text-[14px] text-(--color-text) coarse:h-11 ${FOCUS_RING}`}
           />
           <button
             type="button"

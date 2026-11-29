@@ -60,24 +60,61 @@ export function useModeSwitch({
   const [pending, setPending] = useState<PanelMode | null>(null);
 
   const switchTo = useCallback(
-    async (next: PanelMode, opts: { undoable?: boolean } = {}) => {
-      if (!panelId || next === current) return;
-      if (currentConfig && Object.keys(currentConfig).length > 0) {
-        const rowAt = configAt ? Date.parse(configAt) : undefined;
-        rememberModeConfig(panelId, current, currentConfig, rowAt);
-      }
-      const previous = current;
-      const restored = recallModeConfig(panelId, next) ?? {};
+    async (
+      next: PanelMode,
+      opts: {
+        undoable?: boolean;
+        /** Write this config instead of the mode's remembered one. */
+        config?: Record<string, unknown>;
+        /** Write even when `next` is already the current mode. */
+        force?: boolean;
+        /** Success toast text (defaults to "now showing <mode>"). */
+        successMessage?: string;
+      } = {},
+    ): Promise<boolean> => {
+      if (!panelId || (next === current && !opts.force)) return false;
       setPending(next);
+      // Snapshot the outgoing config before it's overwritten: the DB
+      // holds ONE mode_config, so this is the only copy. If it hasn't
+      // loaded yet (first load, panel just switched, slow phone), fetch
+      // it now rather than overwrite settings we never saw.
+      let outgoing: Record<string, unknown> | null = currentConfig;
+      let outgoingMode: PanelMode = current;
+      let outgoingAt = configAt;
+      if (outgoing == null) {
+        try {
+          const row = await panels.config.call(panelId);
+          outgoing = (row.config as Record<string, unknown> | null) ?? {};
+          outgoingMode = (row.mode as PanelMode | undefined) ?? current;
+          outgoingAt = row.at;
+        } catch (err) {
+          console.error("couldn't snapshot outgoing config", err);
+          setPending((p) => (p === next ? null : p));
+          pushToast(`Couldn't reach ${panelName}. Nothing was changed; try again.`, {
+            tone: "error",
+            key: "mode-switch",
+          });
+          return false;
+        }
+      }
+      if (Object.keys(outgoing).length > 0) {
+        const rowAt = outgoingAt ? Date.parse(outgoingAt) : undefined;
+        rememberModeConfig(panelId, outgoingMode, outgoing, rowAt);
+      }
+      const previous = outgoingMode;
+      // Undo restores exactly what was overwritten (the remembered copy
+      // would already be this write when the mode doesn't change).
+      const previousConfig = outgoing;
+      const toWrite = opts.config ?? recallModeConfig(panelId, next) ?? {};
       pushRecent(next);
-      const run = () => panels.setMode.call(panelId, next, restored);
+      const run = () => panels.setMode.call(panelId, next, toWrite);
       try {
         await run();
         const label = modeMeta(next).label;
         pushToast(
           offline
             ? `${panelName} is offline. ${label} will show when it reconnects.`
-            : `${panelName} is now showing ${label}.`,
+            : (opts.successMessage ?? `${panelName} is now showing ${label}.`),
           {
             tone: offline ? "info" : "success",
             key: "mode-switch",
@@ -87,9 +124,8 @@ export function useModeSwitch({
                 : {
                     label: "Undo",
                     run: () => {
-                      const back = recallModeConfig(panelId, previous) ?? {};
                       void panels.setMode
-                        .call(panelId, previous, back)
+                        .call(panelId, previous, previousConfig)
                         .catch(() =>
                           pushToast(`Couldn't switch ${panelName} back.`, { tone: "error" }),
                         );
@@ -97,6 +133,7 @@ export function useModeSwitch({
                   },
           },
         );
+        return true;
       } catch (err) {
         console.error("mode switch failed", err);
         pushToast(`Couldn't switch ${panelName} to ${modeMeta(next).label}.`, {
@@ -104,6 +141,7 @@ export function useModeSwitch({
           key: "mode-switch",
           action: { label: "Retry", run: () => void run().catch(() => {}) },
         });
+        return false;
       } finally {
         setPending((p) => (p === next ? null : p));
       }
