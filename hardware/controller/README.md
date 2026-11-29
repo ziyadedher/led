@@ -42,9 +42,10 @@ This runs `check.sh`:
 3. `fixup.py` stitches the top and bottom GND pours to the plane, tidies
    silkscreen, and re-applies the antenna keepout.
 4. KiCad runs DRC; kikit writes gerbers and the placement file, and
-   `bom.py` writes the BOM from the board's part numbers, all to `out/fab/`. It exits
-non-zero on any DRC error or unrouted net. Expect about 10 minutes, almost
-all of it autorouting.
+   `bom.py` writes the BOM from the board's part numbers, all to `out/fab/`.
+
+It exits non-zero on any DRC error or unrouted net. Expect about 10
+minutes, almost all of it autorouting.
 
 Needs bun, KiCad 10 (`kicad-cli` and the `pcbnew` Python module) and kikit.
 Freerouting is downloaded and checksum-verified into `~/.cache/led` on first
