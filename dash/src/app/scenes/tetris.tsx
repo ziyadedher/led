@@ -104,7 +104,7 @@ export function TetrisComposer({ panelId, config }: { panelId: string; config: T
         step={0.05}
         onChange={(speed) => update({ ...draft, speed })}
         format={(v) => `${v.toFixed(2)}x`}
-        endpoints={["leisurely", "hard drop"]}
+        endpoints={["slow", "fast"]}
         presets={SPEED_PRESETS}
         presetLabel={(v) => `${v}x`}
         ariaLabel="Drop speed"

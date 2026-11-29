@@ -134,7 +134,7 @@ export function SortComposer({ panelId, config }: { panelId: string; config: Sor
         step={0.05}
         onChange={(speed) => update({ ...draft, speed })}
         format={(v) => `${v.toFixed(2)}x`}
-        endpoints={["step by step", "blur"]}
+        endpoints={["slow", "blur"]}
         presets={SPEED_PRESETS}
         presetLabel={(v) => `${v}x`}
         ariaLabel="Sorting speed"
