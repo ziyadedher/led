@@ -103,10 +103,17 @@ pub fn encode_frame(buf: &PixelBuffer, order: ColorOrder, out: &mut Vec<u32>) {
 
     // Pre-gamma both half-panel rows once per (row, column) below; the
     // permutation maps logical RGB to the panel's wired channel order.
-    let level = |c: embedded_graphics::pixelcolor::Rgb888| -> (u16, u16, u16) {
-        let (r, g, b) = order.permute(c.r(), c.g(), c.b());
-        (lut[r as usize], lut[g as usize], lut[b as usize])
-    };
+    // Done once per pixel up front rather than once per pixel per bit
+    // plane (8x fewer permutes + gamma lookups).
+    let levels: Vec<(u16, u16, u16)> = (0..buf.height())
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let c = buf.pixel(x, y);
+            let (r, g, b) = order.permute(c.r(), c.g(), c.b());
+            (lut[r as usize], lut[g as usize], lut[b as usize])
+        })
+        .collect();
+    let level_at = |x: u32, y: u32| levels[(y * width + x) as usize];
 
     // Pipelined to avoid row-transition ghosting: the address lines
     // always match the row currently in the output latches. We clock
@@ -135,8 +142,8 @@ pub fn encode_frame(buf: &PixelBuffer, order: ColorOrder, out: &mut Vec<u32>) {
             // onto a neighbour.
             out.push(data_header(width));
             for x in 0..width {
-                let (tr, tg, tb) = level(buf.pixel(x, addr));
-                let (br, bg, bb) = level(buf.pixel(x, addr + scan_rows));
+                let (tr, tg, tb) = level_at(x, addr);
+                let (br, bg, bb) = level_at(x, addr + scan_rows);
                 let mut w = OE_DISABLED | prev_abits;
                 if tr & (1 << bit) != 0 {
                     w |= 1 << PIN_R1;

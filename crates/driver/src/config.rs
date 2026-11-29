@@ -52,6 +52,31 @@ pub struct Config {
     /// Case-insensitive. Unset = `RGB`.
     #[serde(default)]
     pub color_order: Option<String>,
+
+    /// Optional BCM (`rpi-led-panel`) timing overrides, as a
+    /// `[matrix]` table. Every key is optional; unset keys keep the
+    /// library defaults, so omitting the table changes nothing.
+    #[serde(default)]
+    pub matrix: MatrixTuning,
+}
+
+/// BCM panel timing knobs. The biggest CPU lever on a Pi Zero W:
+/// binary-coded modulation busy-waits roughly
+/// `(2^pwm_bits - 1) * pwm_lsb_nanoseconds * 32 rows` per refresh —
+/// ~8.5 ms at the default 11 bits, more than a 120 Hz frame — while
+/// every source pixel is only 8-bit. `pwm_bits = 9` (~2.1 ms) or 8
+/// (~1.1 ms) frees most of that core; validate flicker and low-end
+/// banding on hardware before rolling out.
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+pub struct MatrixTuning {
+    /// PWM bit depth, 1..=11 (library default 11).
+    pub pwm_bits: Option<usize>,
+    /// Duration of the least-significant PWM bit (library default 130).
+    pub pwm_lsb_nanoseconds: Option<u32>,
+    /// Temporal dithering of the low bits, 0..=2 (library default 0).
+    pub dither_bits: Option<usize>,
+    /// Refresh-rate cap in Hz (library default 120).
+    pub refresh_rate: Option<usize>,
 }
 
 /// Load configuration from a TOML file.

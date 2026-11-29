@@ -47,6 +47,8 @@ pub struct Rp1PioSink {
     color_order: ColorOrder,
     /// Reused frame word-stream buffer (avoids a per-frame alloc).
     words: Vec<u32>,
+    /// `PixelBuffer::generation` that `words` encodes.
+    encoded_generation: Option<u64>,
 }
 
 impl Rp1PioSink {
@@ -85,6 +87,7 @@ impl Rp1PioSink {
             height,
             color_order,
             words: Vec::new(),
+            encoded_generation: None,
         })
     }
 }
@@ -95,7 +98,12 @@ impl MatrixSink for Rp1PioSink {
     }
 
     fn present(&mut self, buffer: &PixelBuffer) -> anyhow::Result<()> {
-        encoder::encode_frame(buffer, self.color_order, &mut self.words);
+        // Re-encode only when the render loop repainted; an unchanged
+        // frame replays the previous word stream.
+        if self.encoded_generation != Some(buffer.generation()) || self.words.is_empty() {
+            encoder::encode_frame(buffer, self.color_order, &mut self.words);
+            self.encoded_generation = Some(buffer.generation());
+        }
         // Blocks until the whole frame DMAs through the FIFO — this is
         // also the render-loop's pacing for the RP1 path.
         self.pio.xfer_all(SM, DIR_TO_SM, &self.words)?;
