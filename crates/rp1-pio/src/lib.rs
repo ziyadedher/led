@@ -194,13 +194,23 @@ impl Pio {
     pub fn xfer_all(&self, sm: u8, dir: u16, words: &[u32]) -> Result<()> {
         // Reinterpret as bytes (little-endian; the SM consumes raw
         // 32-bit words and we run on LE aarch64).
-        let bytes: &[u8] = bytemuck_cast(words);
-        for chunk in bytes.chunks(MAX_XFER_BYTES) {
+        for chunk in xfer_chunks(words) {
             self.xfer(sm, dir, chunk)?;
         }
         Ok(())
     }
 }
+
+/// Split a word stream into ≤[`MAX_XFER_BYTES`] byte chunks. The cap is
+/// a multiple of 4, so no 32-bit word is ever split across two DMA
+/// transfers.
+fn xfer_chunks(words: &[u32]) -> core::slice::Chunks<'_, u8> {
+    // Reinterpret as bytes (little-endian; the SM consumes raw
+    // 32-bit words and we run on LE aarch64).
+    bytemuck_cast(words).chunks(MAX_XFER_BYTES)
+}
+
+const _: () = assert!(MAX_XFER_BYTES.is_multiple_of(4), "chunks must stay word-aligned");
 
 /// `&[u32]` → `&[u8]` without a dependency. Safe: `u32` has no padding
 /// and any bit pattern is a valid `u8`; alignment of the result (1) is
@@ -208,4 +218,28 @@ impl Pio {
 fn bytemuck_cast(words: &[u32]) -> &[u8] {
     // SAFETY: see doc comment.
     unsafe { core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * 4) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xfer_chunks_cover_the_stream_without_splitting_words() {
+        let per_chunk = MAX_XFER_BYTES / 4;
+        for n in [0, 1, per_chunk - 1, per_chunk, per_chunk + 1, 3 * per_chunk + 7] {
+            let words: Vec<u32> = (0..n)
+                .map(|i| u32::try_from(i).unwrap().wrapping_mul(0x9e37_79b9))
+                .collect();
+            let chunks: Vec<&[u8]> = xfer_chunks(&words).collect();
+            assert_eq!(chunks.len(), n.div_ceil(per_chunk), "chunk count for {n} words");
+            assert!(chunks.iter().all(|c| c.len() <= MAX_XFER_BYTES && c.len() % 4 == 0));
+            let rejoined: Vec<u32> = chunks
+                .concat()
+                .chunks_exact(4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect();
+            assert_eq!(rejoined, words);
+        }
+    }
 }

@@ -8,3 +8,9 @@ otel_endpoint = "@@OTEL_ENDPOINT@@"
 otel_authorization = "@@OTEL_AUTHORIZATION@@"
 
 color_order = "@@COLOR_ORDER@@"
+
+# Optional BCM panel timing overrides (Pi Zero W .. Pi 4). Unset keys keep
+# the rpi-led-panel defaults (pwm_bits = 11, pwm_lsb_nanoseconds = 130,
+# dither_bits = 0, refresh_rate = 120). Lower pwm_bits frees the most CPU.
+# [matrix]
+# pwm_bits = 9

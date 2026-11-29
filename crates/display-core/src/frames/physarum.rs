@@ -93,9 +93,29 @@ fn unit(h: u32) -> f32 {
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::cast_sign_loss)]
 fn cell(x: f32, y: f32) -> usize {
-    let cx = (x.rem_euclid(W as f32) as usize).min(W - 1);
-    let cy = (y.rem_euclid(H as f32) as usize).min(H - 1);
+    let cx = (wrap(x, W as f32) as usize).min(W - 1);
+    let cy = (wrap(y, H as f32) as usize).min(H - 1);
     cy * W + cx
+}
+
+/// `v.rem_euclid(m)` (m > 0) with the libm `fmodf` call skipped for
+/// the near-range inputs the sim actually produces (a probe or step
+/// lands at most one period outside). Bit-identical: for v in
+/// (-m, 0) `rem_euclid` computes exactly `v + m`, and for v in
+/// [m, 2m) the remainder is `v - m`, which is exact in f32 (Sterbenz).
+/// Physarum hit `fmodf` ~10× per agent per tick — the dominant cost
+/// on the Pi Zero W, which has no hardware divide-and-truncate.
+#[inline]
+fn wrap(v: f32, m: f32) -> f32 {
+    if (0.0..m).contains(&v) {
+        v
+    } else if v < 0.0 && v > -m {
+        v + m
+    } else if v >= m && v < 2.0 * m {
+        v - m
+    } else {
+        v.rem_euclid(m)
+    }
 }
 
 struct Agent {
@@ -172,11 +192,13 @@ impl State {
                 let a = &self.agents[i];
                 (a.x, a.y, a.heading)
             };
-            let probe = |da: f32| {
-                let (s, c) = (heading + da).sin_cos();
-                self.trail[cell(x + c * SENSE_DIST, y + s * SENSE_DIST)]
-            };
-            let front = probe(0.0);
+            let probe_at = |(s, c): (f32, f32)| self.trail[cell(x + c * SENSE_DIST, y + s * SENSE_DIST)];
+            let probe = |da: f32| probe_at((heading + da).sin_cos());
+            // The heading's own sin/cos is reused below for the move
+            // when the agent doesn't turn (the common case inside a
+            // vein), saving a libm sin_cos per agent per tick.
+            let ahead = heading.sin_cos();
+            let front = probe_at(ahead);
             let left = probe(-SENSE_ANGLE);
             let right = probe(SENSE_ANGLE);
 
@@ -198,10 +220,15 @@ impl State {
             // the same way forever, and an unbounded f32 heading loses
             // sub-TURN resolution past ~2^22 (the steering would
             // quantize away after days of uptime).
-            a.heading = (a.heading + turn).rem_euclid(core::f32::consts::TAU);
-            let (s, c) = a.heading.sin_cos();
-            a.x = (a.x + c * step_len).rem_euclid(W as f32);
-            a.y = (a.y + s * step_len).rem_euclid(H as f32);
+            let new_heading = wrap(a.heading + turn, core::f32::consts::TAU);
+            let (s, c) = if new_heading.to_bits() == heading.to_bits() {
+                ahead
+            } else {
+                new_heading.sin_cos()
+            };
+            a.heading = new_heading;
+            a.x = wrap(a.x + c * step_len, W as f32);
+            a.y = wrap(a.y + s * step_len, H as f32);
             let idx = cell(a.x, a.y);
             self.trail[idx] += DEPOSIT;
         }
