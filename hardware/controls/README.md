@@ -9,8 +9,9 @@ points out through the wall:
 - **Light sensor:** an ALS-PT19 phototransistor (Q1) behind a small window,
   for automatic brightness. R1 turns its current into a voltage the ESP32
   reads.
-- **TP1:** two spare pads (a line from the controller, and GND) for a future
-  indicator LED or button. Nothing is fitted there.
+- **TP1:** two spare pads on cable pin 8 and GND. The controller no longer
+  connects pin 8 (its last free GPIO went to USB-C current sensing), so
+  these are unused.
 
 ![Top](docs/render-top.png)
 ![Angled](docs/render-angle.png)

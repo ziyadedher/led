@@ -1,33 +1,60 @@
 # Panel controller (rev 0.1)
 
-A small board that plugs straight onto a 64×64 HUB75 panel's input header
-and replaces the Raspberry Pi: an ESP32-S3 drives the panel through 5 V
-level shifters. The knob, toggle and light sensor are on a separate board
-on the case's side wall (`hardware/controls`), reached by one cable.
+A small board that sits in the case behind a 64×64 HUB75 panel and replaces
+the Raspberry Pi: an ESP32-S3 drives the panel through 5 V level shifters,
+over the panel's own ribbon cable. Everything is powered from one USB-C
+cable. The knob, toggle and light sensor are on a separate board on the
+case's side wall (`hardware/controls`), reached by one cable; the case is in
+`hardware/case`.
 
-- **MCU:** ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM), native USB-C
-  for flashing and logs, BOOT and RESET buttons.
-- **HUB75:** two 74AHCT245 shifters (3.3 V in, 5 V out) to a 2×8 female
-  socket on the bottom side. OE is pulled high on the 3.3 V side so the
-  panel stays dark while the ESP32 boots.
-- **Power:** 5 V screw terminal in (J3), passed straight through to a second
-  terminal for the panel's power cable (J4), TVS-protected. USB-C powers
-  the logic only. Each source reaches the 3.3 V LDO through a Schottky, so
-  neither back-feeds the other. Firmware can read whether panel power is
-  present on IO39.
+- **MCU:** ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM), native USB on
+  the same USB-C port for flashing and logs, BOOT and RESET buttons (pressed
+  with a paperclip through pinholes in the case's back).
+- **HUB75:** two 74AHCT245 shifters (3.3 V in, 5 V out) to J2, a keyed 2×8
+  box header (DC3-2.54-16P, C2977594) for the panel's 16-way ribbon cable.
+  Standard HUB75 pinout, pin 1 at the key end. OE is pulled high on the
+  3.3 V side so the panel stays dark while the ESP32 boots.
+- **Power: USB-C only, up to 3 A.** VBUS → SMBJ5.0A TVS → SMD1812P300TF
+  resettable fuse (3 A hold) → the 5 V rail, which feeds the panel's power
+  lead through screw terminal J4 (up to ~2.5 A at full white) and the 3.3 V
+  LDO (~0.3 A). The receptacle is rated 5 A. The 3 A path is 1.5 mm copper
+  after the fuse (1.0 mm per VBUS pad).
+- **Charger current:** 5.1 kΩ on CC1/CC2 ask for plain 5 V (no USB PD), and
+  CC1/CC2 also go to ADC1 pins (IO2, IO10) so firmware can read what the
+  charger offers: below 0.66 V default USB (500/900 mA), 0.66–1.23 V 1.5 A,
+  above 1.23 V 3 A. **Full brightness needs a charger that advertises 3 A;
+  firmware must cap panel brightness/current on weaker sources.**
 - **Controls:** J5, an 8-way JST-SH connector for the controls board (3V3,
-  GND, encoder A/B, encoder push, toggle, light sensor, a spare line), with
-  the pull-up resistors and the encoder's debounce capacitors here. Also a
-  LIS3DH accelerometer, which only needs to be rigid with the panel, and a
-  Qwiic/STEMMA QT connector (J7) for anything else.
-- **Board:** 60 × 45 mm, 4 layers (JLCPCB's standard stackup): signals on
+  GND, encoder A/B, encoder push, toggle, light sensor; pin 8 is not
+  connected here), with the pull-up resistors and the encoder's debounce
+  capacitors. Also a LIS3DH accelerometer, which only needs to be rigid with
+  the panel, and a Qwiic/STEMMA QT connector (J7) for anything else.
+- **Board:** 70 × 60 mm, 4 layers (JLCPCB's standard stackup): signals on
   top, a solid GND plane under them on In1, a third signal layer on In2,
-  signals and GND pour on the bottom. No copper on any layer under the
-  ESP32's antenna. Three M2.5 holes.
+  signals and GND pour on the bottom. No copper on any layer near the
+  ESP32's antenna. Three M2.5 holes. In the case it sits with its parts facing the
+  back wall and USB-C poking out of the bottom wall.
 
-The GPIO map is the `GPIO` constant at the top of `index.circuit.tsx`. It
-matches the ESP32-S3-DevKitC prototype wiring, so one firmware pin profile
-covers both.
+The GPIO map is the `GPIO` constant at the top of `index.circuit.tsx`:
+
+| Function | GPIO |
+| --- | --- |
+| HUB75 R1 G1 B1 R2 G2 B2 | IO4 IO5 IO6 IO7 IO15 IO16 |
+| HUB75 A B C D E | IO17 IO18 IO8 IO9 IO48 |
+| HUB75 CLK LAT OE | IO11 IO12 IO13 |
+| USB-C CC1 / CC2 (ADC1) | IO2 / IO10 |
+| I2C SDA / SCL | IO47 / IO21 |
+| Light sensor (ADC1) | IO1 |
+| Encoder A / B / push | IO39 / IO42 / IO41 |
+| Toggle | IO14 |
+| Status LED | IO38 |
+| Accelerometer interrupt | IO40 |
+
+HUB75 E moved from IO10 to IO48, so a DevKitC prototype wired to the old map
+needs that one jumper moved.
+
+![Top](docs/render-top.png)
+![Bottom](docs/render-bottom.png)
 
 ## Building
 
@@ -58,11 +85,13 @@ run.
 
 ## Before ordering
 
-- **J2 (HUB75 socket)** sits on the bottom side and is left out of
-  assembly; solder it by hand. The screw terminals and JST connectors are in
-  the BOM; JLCPCB assembles through-hole parts for an extra fee, or leave
-  them off the order and solder them too.
+- **Through-hole parts** (J2 box header, J4 screw terminal) are in the BOM;
+  JLCPCB assembles them for an extra fee, or leave them off the order and
+  solder them by hand.
 - **Part rotations:** check every part in JLCPCB's placement preview,
   especially polarised ones (diodes, LED, the ICs).
-- **USB-only power:** USB 4.75 V minus the fuse and Schottky leaves the
-  AMS1117 near its dropout. Fine for flashing; run the panel from J3.
+- **Charger:** use one that advertises 3 A at 5 V (any USB-C PD charger
+  does); a 1.5 A or default-USB port runs the logic fine but firmware has to
+  hold the panel well below full white.
+- **Stock:** C2977594 (box header) and C702820 (fuse) are extended parts;
+  check JLCPCB stock at order time.

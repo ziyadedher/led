@@ -42,6 +42,14 @@ hw-check board="controller":
     cd hardware/{{ board }} && bun install --frozen-lockfile >/dev/null
     hardware/tools/check.sh hardware/{{ board }}
 
+# Build the case (hardware/case): STLs and an assembly STEP in
+# hardware/case/out, after fit checks against both boards' 3D models (run
+# `just hw-check controller` and `just hw-check controls` first). Pass
+# --renders to refresh hardware/case/docs/*.png (needs Blender).
+# Build and check the 3D-printable case
+case *args:
+    cd hardware/case && uv run case.py {{ args }}
+
 # Drop the cached OS image so the next `flash-sd` re-downloads.
 refresh-image-cache:
     rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/led/raspios-lite-{{ arch }}.img.xz"

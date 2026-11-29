@@ -45,8 +45,22 @@ power = pcbnew.NETCLASS("Power")
 power.SetClearance(pcbnew.FromMM(0.2)); power.SetTrackWidth(pcbnew.FromMM(0.8))
 power.SetViaDiameter(pcbnew.FromMM(0.8)); power.SetViaDrill(pcbnew.FromMM(0.4))
 ds.m_NetSettings.SetNetclass("Power", power)
-for pat in ["V5_IN", "V5_SYS", "V3_3", "VBUS", "VBUS_F"]:
+for pat in ["V3_3", "V5_IN", "V5_SYS", "VBUS_F"]:
     ds.m_NetSettings.SetNetclassPatternAssignment(pat, "Power")
+# The 3 A USB-C -> panel path: 1.5 mm on 1 oz outer copper is good for ~3.5 A
+# at a 10 C rise (IPC-2221), and vias between layers are 1.0/0.5 mm.
+high = pcbnew.NETCLASS("HighCurrent")
+high.SetClearance(pcbnew.FromMM(0.2)); high.SetTrackWidth(pcbnew.FromMM(1.5))
+high.SetViaDiameter(pcbnew.FromMM(1.0)); high.SetViaDrill(pcbnew.FromMM(0.5))
+ds.m_NetSettings.SetNetclass("HighCurrent", high)
+ds.m_NetSettings.SetNetclassPatternAssignment("V5", "HighCurrent")
+# VBUS leaves the USB-C receptacle from two pads between fine-pitch signal
+# pads, so it gets 1.0 mm (two paths share the 3 A until they meet).
+vbus = pcbnew.NETCLASS("Vbus")
+vbus.SetClearance(pcbnew.FromMM(0.2)); vbus.SetTrackWidth(pcbnew.FromMM(1.0))
+vbus.SetViaDiameter(pcbnew.FromMM(1.0)); vbus.SetViaDrill(pcbnew.FromMM(0.5))
+ds.m_NetSettings.SetNetclass("Vbus", vbus)
+ds.m_NetSettings.SetNetclassPatternAssignment("VBUS", "Vbus")
 b.SynchronizeNetsAndNetClasses(True)
 work = pcb.parent
 n, failed = fanout(b)
