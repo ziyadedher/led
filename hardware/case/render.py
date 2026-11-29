@@ -41,7 +41,7 @@ for name, color in COLORS.items():
     o.color = color
     o.parent = root
     objs[name] = o
-# Case coordinates (+y up, +z toward the viewer) -> Blender (+z up), standing tilted back.
+# Case coordinates (+y up, +z toward the viewer) -> Blender (+z up), standing (tilt from pose.json, 0 = upright).
 root.rotation_euler = (math.radians(90 - tilt), 0, 0)
 
 cam_data = bpy.data.cameras.new("cam")

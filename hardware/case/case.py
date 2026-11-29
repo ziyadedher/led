@@ -15,7 +15,10 @@ Parts:
             wall, the controls on the left wall, button pinholes and two
             keyholes in the back. Four M3 screws through its columns clamp
             shell + frame onto the panel's own M3 holes.
-  foot x2 - slot-in feet that hold the case tilted back by TILT degrees.
+  foot x2 - feet the case stands upright in: a low base under the case and a
+            back rest screwed to the shell. Nothing rises in front of the
+            screen; only the 4 mm base reaches past the front face, at desk
+            level.
 
 Every check at the bottom must pass or the script exits non-zero.
 """
@@ -85,9 +88,16 @@ CONTROLS_WALL_LOCAL = {"SW1": 1.0, "SW2": 2.0}  # wall thickness left under each
 USB_OPENING = (15.0, 9.5, 3.0)   # w, h, corner r: room for chunky cable overmolds
 USB_SPOTFACE = (19.0, 13.5, 1.2)  # outside recess, thins the wall around the opening
 
-TILT = 12.0              # degrees back from vertical when standing
+# Upright stand. The case stands vertical (no tilt) in two feet.
 FOOT_W = 22.0
 FOOT_X = 50.0            # |x| of the feet centres (the USB-C cable hangs between them)
+FOOT_BASE_T = 4.0        # base thickness under the case (desk level)
+FOOT_FRONT = 12.0        # how far the base reaches in front of the front face
+FOOT_FRONT_LIP = 1.5     # lip in front of the frame's bottom border; stays below the LEDs
+FOOT_BACK = 45.0         # base reach behind the shell's back face
+FOOT_REST_H = 40.0       # back rest height above the case bottom
+FOOT_REST_T = 4.0
+FOOT_SCREW_Y = 25.0      # M3 through the rest into an insert in the shell back, above the case bottom
 
 KEYHOLES = [(-40.0, 45.0), (40.0, 45.0)]   # big-hole centres; slots run up 7 mm
 BED = (220.0, 220.0, 250.0)
@@ -253,6 +263,11 @@ def make_shell(f: Features) -> Part:
         part -= Pos(xw_in + CONTROLS_D - M3_INSERT_DEPTH, py, pz) * (Rot(0, 90, 0) * Cylinder(
             M3_INSERT_D / 2, M3_INSERT_DEPTH + 0.1, align=(Align.CENTER, Align.CENTER, Align.MIN)))
 
+    # M3 heat-set inserts for the feet's screws, in bosses on the back wall.
+    for x, y in foot_screw_points():
+        part += Pos(x, y, Z_BACK_IN) * Cylinder(3.5, M3_INSERT_DEPTH + 0.5, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        part -= Pos(x, y, Z_BACK_OUT - 0.1) * Cylinder(M3_INSERT_D / 2, M3_INSERT_DEPTH + 0.1, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
     # Keyholes for wall hanging.
     for x, y in KEYHOLES:
         part -= Pos(x, y, Z_BACK_OUT - 1) * Cylinder(4.25, SHELL_BACK + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
@@ -263,39 +278,44 @@ def make_shell(f: Features) -> Part:
 
 # ---------------------------------------------------------------------- feet
 def case_to_world() -> Location:
-    """Standing pose: tilt back by TILT about the x axis through the case's bottom-front edge."""
-    return Rot(-TILT, 0, 0)
+    """Standing pose: upright, so case and world coordinates are the same."""
+    return Location()
 
 
 def make_foot(x_center: float) -> Part:
-    """A shoe the case's bottom edge sits in, plus a flat base on the ground.
+    """A shoe the case's bottom edge stands in: base under the case (reaching a
+    little in front at desk level and well behind), a 1.5 mm lip along the
+    frame's bottom border (below the LEDs), and a back rest that an M3 screw
+    ties to the shell.
 
-    Built as a side profile (y/z in case coordinates) extruded along x, so it
-    prints on its side with no overhangs."""
+    Built as a side profile (z/y) extruded along x, so it prints on its side
+    with no overhangs."""
     yb = -OUTER / 2                 # case bottom face
     zf, zb = Z_FRONT, Z_BACK_OUT    # case front / back faces
-    t = 4.0                         # shoe thickness
-    lip, rest = 8.0, 28.0           # front lip and back rest heights above the case bottom
-    c = FIT
-    shoe = [
-        (zf + c + t, yb + lip), (zf + c + t, yb - t), (zb - c - t, yb - t), (zb - c - t, yb + rest),
-        (zb - c, yb + rest), (zb - c, yb - c), (zf + c, yb - c), (zf + c, yb + lip),
+    c, t = FIT, FOOT_BASE_T
+    ground = yb - c - t
+    lip_top = yb + FOOT_FRONT_LIP
+    rest_back = zb - c - FOOT_REST_T
+    profile = [
+        (zf + FOOT_FRONT, ground), (zf + FOOT_FRONT, yb - c),     # front toe, top of the base
+        (zf + c + 2.0, yb - c), (zf + c + 2.0, lip_top),          # lip in front of the frame border
+        (zf + c, lip_top), (zf + c, yb - c),                       # case front face
+        (zb - c, yb - c), (zb - c, yb + FOOT_REST_H),              # under the case, up the back face
+        (rest_back, yb + FOOT_REST_H), (rest_back, yb - c),        # back rest
+        (zb - FOOT_BACK, yb - c), (zb - FOOT_BACK, ground),        # heel
     ]
-    # Rotate the profile into the standing pose, then add a flat base down to the ground.
-    a = math.radians(-TILT)
-    pts = [(z * math.cos(a) + y * math.sin(a), y * math.cos(a) - z * math.sin(a)) for z, y in shoe]
-    ground = min(p[1] for p in pts) - 3.0
-    zs = [p[0] for p in pts]
-    front_ext, back_ext = 12.0, 30.0
-    bottom = [pts[1], pts[2]]
-    base = [(max(zs) + front_ext, ground), (max(zs) + front_ext, ground + 4.0), bottom[0], bottom[1],
-            (min(zs) - back_ext, ground + 4.0), (min(zs) - back_ext, ground)]
-    def solid_from(poly):
-        face = make_face(Polyline(*[(x_center - FOOT_W / 2, y, z) for z, y in poly], close=True))
-        return extrude(face, FOOT_W, dir=(1, 0, 0))
-    foot = solid_from(pts) + solid_from(base)
-    # Back into case coordinates, so the assembly is built in one frame.
-    return Rot(TILT, 0, 0) * foot
+    face = make_face(Polyline(*[(x_center - FOOT_W / 2, y, z) for z, y in profile], close=True))
+    foot = extrude(face, FOOT_W, dir=(1, 0, 0))
+    # M3 clearance through the rest, counterbored for the head from behind.
+    hole_y = yb + FOOT_SCREW_Y
+    foot -= Pos(x_center, hole_y, rest_back - 1) * Cylinder(1.7, FOOT_REST_T + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    foot -= Pos(x_center, hole_y, rest_back - 1) * Cylinder(3.0, 1 + 1.8, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return foot
+
+
+def foot_screw_points() -> list[tuple[float, float]]:
+    """World x, y of the feet's M3 screws into the shell back."""
+    return [(sx * FOOT_X, -OUTER / 2 + FOOT_SCREW_Y) for sx in (-1, 1)]
 
 
 # --------------------------------------------------------------------- boards
@@ -500,7 +520,8 @@ def main():
         check(ok, f"{name} fits the bed ({s.X:.1f} x {s.Y:.1f} x {s.Z:.1f} mm)")
     fits(frame, "frame"); fits(shell, "shell"); fits(feet[0], "foot")
 
-    # Standing stability: centre of mass over the feet's footprint, in the tilted pose.
+    # Standing stability: upright, the centre of mass must sit over the feet's
+    # footprint with margin towards both the front and the back.
     pose = case_to_world()
     masses = [(frame, 1.0), (shell, 1.0), (panel, 1.6)]
     com = Vector(0, 0, 0); tot = 0.0
@@ -510,8 +531,16 @@ def main():
         tot += m
     com = com / tot
     footprint = feet[0].moved(pose).bounding_box()
-    margin = min(com.Z - footprint.min.Z, footprint.max.Z - com.Z)
-    check(margin > 10, f"standing: centre of mass {margin:.1f} mm inside the feet's footprint (front/back)")
+    front_m, back_m = footprint.max.Z - com.Z, com.Z - footprint.min.Z
+    check(front_m >= 15 and back_m >= 15,
+          f"standing upright: centre of mass {front_m:.1f} mm from the front edge, {back_m:.1f} mm from the back edge (>= 15)")
+    # Nothing of the stand in front of the screen: whatever is forward of the
+    # front face must stay below the LED area and at most 15 mm out.
+    for name, ft in (("foot L", feet[0]), ("foot R", feet[1])):
+        ahead = ft & (Pos(0, 0, Z_FRONT) * Box(400, 400, 100, align=(Align.CENTER, Align.CENTER, Align.MIN)))
+        bb = ahead.bounding_box() if ahead.volume > 0 else None
+        ok = bb is None or (bb.max.Y <= -PANEL / 2 - 0.5 and bb.max.Z - Z_FRONT <= 15.0 and bb.size.Y <= 6.0 + FOOT_FRONT_LIP)
+        check(ok, f"{name} keeps clear of the screen" + (f" (in front: up to y={bb.max.Y:.1f}, {bb.max.Z:.1f} mm out, {bb.size.Y:.1f} mm tall)" if bb else ""))
 
     if FAILS:
         print(f"{len(FAILS)} check(s) failed")
@@ -534,7 +563,7 @@ def main():
     (OUT / "render").mkdir(exist_ok=True)
     for name, part in meshes.items():
         export_stl(part, str(OUT / "render" / f"{name}.stl"), tolerance=0.05, angular_tolerance=0.3)
-    (OUT / "render" / "pose.json").write_text(json.dumps({"tilt": TILT}))
+    (OUT / "render" / "pose.json").write_text(json.dumps({"tilt": 0.0}))
     print(f"wrote {OUT}/frame.stl, shell.stl, foot.stl (print 2), assembly.step")
 
     if "--renders" in sys.argv:
