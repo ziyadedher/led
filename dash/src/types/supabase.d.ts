@@ -44,6 +44,7 @@ export type Database = {
       panels: {
         Row: {
           brightness: number;
+          timezone: string | null;
           created_at: string;
           description: string;
           driver_version: string | null;
@@ -60,6 +61,7 @@ export type Database = {
         };
         Insert: {
           brightness?: number;
+          timezone?: string | null;
           created_at?: string;
           description?: string;
           driver_version?: string | null;
@@ -76,6 +78,7 @@ export type Database = {
         };
         Update: {
           brightness?: number;
+          timezone?: string | null;
           created_at?: string;
           description?: string;
           driver_version?: string | null;

@@ -17,10 +17,12 @@ type PanelRow = Database["public"]["Tables"]["panels"]["Row"];
  */
 export type PanelIndexRow = Omit<
   PanelRow,
-  "mode_config" | "flash" | "created_at"
+  "mode_config" | "flash" | "created_at" | "timezone"
 > & {
   /** Present once migration 20261128000001 is applied. */
   config_updated_at?: string | null;
+  /** Present once migration 20261130000001 is applied. */
+  timezone?: string | null;
 };
 const PANEL_INDEX_COLUMNS =
   "id,name,description,mode,is_paused,is_off,brightness,scroll,last_seen,last_updated,driver_version";
@@ -41,36 +43,44 @@ export type PanelConfigCache = {
 const configKey = (panelId: string) => `/panel-config/${panelId}`;
 
 /**
- * Whether `panels.config_updated_at` exists. The column comes from a
- * migration that may not be applied yet; until it is, selecting it
- * fails with PostgREST 400 / Postgres 42703 and we fall back to
- * `last_updated`-only staleness. A negative answer is re-checked after
- * a while so applying the migration takes effect without a reload.
+ * Columns from migrations that may not be applied yet
+ * (`config_updated_at`: 20261128000001, `timezone`: 20261130000001).
+ * Selecting a missing one fails with PostgREST 400 / Postgres 42703; we
+ * drop it and retry, and re-check after a while so applying the
+ * migration takes effect without a reload.
  */
-let configStampColumn: { ok: boolean; at: number } | null = null;
-const CONFIG_STAMP_RECHECK_MS = 10 * 60_000;
-const isMissingConfigStamp = (err: unknown) => {
+const OPTIONAL_COLUMNS = ["config_updated_at", "timezone"] as const;
+const missingSince = new Map<string, number>();
+const OPTIONAL_RECHECK_MS = 10 * 60_000;
+const missingColumn = (err: unknown): string | null => {
   const e = err as { code?: unknown; message?: unknown } | null;
-  return (
-    e?.code === "42703" ||
-    (typeof e?.message === "string" && e.message.includes("config_updated_at"))
-  );
+  const msg = typeof e?.message === "string" ? e.message : "";
+  const named = OPTIONAL_COLUMNS.find((c) => msg.includes(c));
+  if (named) return named;
+  return e?.code === "42703" ? "?" : null;
 };
+
 async function withConfigStamp<T>(run: (extraColumns: string) => Promise<T>): Promise<T> {
-  const known = configStampColumn;
-  const tryColumn =
-    known == null || known.ok || Date.now() - known.at > CONFIG_STAMP_RECHECK_MS;
-  if (tryColumn) {
+  const now = Date.now();
+  const cols = OPTIONAL_COLUMNS.filter((c) => {
+    const at = missingSince.get(c);
+    return at === undefined || now - at > OPTIONAL_RECHECK_MS;
+  }) as string[];
+  for (;;) {
     try {
-      const result = await run(",config_updated_at");
-      configStampColumn = { ok: true, at: Date.now() };
+      const result = await run(cols.map((c) => `,${c}`).join(""));
+      for (const c of cols) missingSince.delete(c);
       return result;
     } catch (err) {
-      if (!isMissingConfigStamp(err)) throw err;
-      configStampColumn = { ok: false, at: Date.now() };
+      const col = missingColumn(err);
+      if (!col || cols.length === 0) throw err;
+      // An unnamed 42703: drop the newest optional column first.
+      const drop = col === "?" ? cols[cols.length - 1] : col;
+      if (!cols.includes(drop)) throw err;
+      missingSince.set(drop, Date.now());
+      cols.splice(cols.indexOf(drop), 1);
     }
   }
-  return run("");
 }
 
 const ts = (iso: string | null | undefined) => {
@@ -679,6 +689,20 @@ export const panels = {
             .throwOnError();
         },
       );
+    },
+  },
+
+  /** The panel's IANA time zone (null = the device's own clock). */
+  setTimezone: {
+    call: async (panelId: string, timezone: string | null) => {
+      const last_updated = new Date().toISOString();
+      await patchPanelOptimistic(panelId, { timezone, last_updated }, async () => {
+        await supabase
+          .from("panels")
+          .update({ timezone, last_updated })
+          .eq("id", panelId)
+          .throwOnError();
+      });
     },
   },
 

@@ -1,6 +1,6 @@
 {
   "name": "led-dash",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "packageManager": "bun@1.2.20",
   "scripts": {
@@ -10,6 +10,9 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@fontsource-variable/doto": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.0",
     "@headlessui/react": "^2",
     "@heroicons/react": "^2",
     "@modelcontextprotocol/sdk": "^1.29.0",

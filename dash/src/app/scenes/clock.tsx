@@ -14,6 +14,8 @@ import {
   type ClockScene,
   defaultClockConfig,
   DEFAULT_CLOCK_CONFIG,
+  parseTimezone,
+  viewerTimezone,
 } from "./types";
 
 import { ComposerShell } from "@/app/components/ComposerShell";
@@ -21,6 +23,7 @@ import { ControlRow } from "@/app/components/ControlRow";
 import { SegmentedToggle } from "@/app/components/SegmentedToggle";
 import { SolidColorPicker } from "@/app/components/SolidColorPicker";
 import { parseRgb } from "@/utils/color";
+import { getPanelZone, sampleLocalTime } from "@/utils/localTime";
 import { useComposerConfig } from "@/utils/useComposerConfig";
 
 /** Build a renderable clock frame from saved config + current time. */
@@ -35,35 +38,10 @@ export function clockSceneFromConfig(config: ClockSceneConfig): ClockScene {
   };
 }
 
-/**
- * Sample wall-clock time honouring an IANA timezone if one is set.
- * Falls back to the browser's local time when missing/invalid.
- */
+/** Wall-clock time in the mode's zone, else the panel's, else the browser's. */
 function sampleTime(timezone: string | null) {
-  const d = new Date();
-  if (!timezone) {
-    return { hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() };
-  }
-  try {
-    const fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    });
-    const parts = Object.fromEntries(
-      fmt.formatToParts(d).map((p) => [p.type, p.value]),
-    );
-    const hour = Number(parts.hour ?? "0") % 24;
-    return {
-      hour,
-      minute: Number(parts.minute ?? "0"),
-      second: Number(parts.second ?? "0"),
-    };
-  } catch {
-    return { hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() };
-  }
+  const { hour, minute, second } = sampleLocalTime(timezone);
+  return { hour, minute, second };
 }
 
 /** Read a stored mode_config jsonb back into a typed `ClockSceneConfig`. */
@@ -72,10 +50,7 @@ export function parseClockConfig(raw: unknown): ClockSceneConfig {
   const obj = raw as Record<string, unknown>;
   const fmt = obj.format === "H12" ? "H12" : "H24";
   const color = parseRgb(obj.color, DEFAULT_CLOCK_CONFIG.color);
-  const timezone =
-    typeof obj.timezone === "string" && obj.timezone.length > 0
-      ? obj.timezone
-      : null;
+  const timezone = parseTimezone(obj.timezone);
   return {
     format: fmt,
     show_seconds: Boolean(obj.show_seconds),
@@ -164,20 +139,29 @@ export function ClockComposer({
   );
 }
 
-const AUTO_VALUE = "__AUTO__";
-
 /**
  * Searchable IANA-timezone combobox. ~600 zones via
  * `Intl.supportedValuesOf("timeZone")` is too many for a native
- * dropdown; this filters as you type. Empty value (`__AUTO__`)
- * means "follow Pi system local time".
+ * dropdown; this filters as you type. The viewer's own zone is pinned
+ * at the top.
+ */
+const FOLLOW = "__panel__";
+
+/**
+ * `inherit` (modes): null = follow the panel's zone, offered first.
+ * Without it (the panel itself): null = not set; the viewer's zone is
+ * offered first.
  */
 export function TimezoneSelect({
   value,
   onChange,
+  inherit = true,
+  label = "Timezone",
 }: {
   value: string | null;
   onChange: (next: string | null) => void;
+  inherit?: boolean;
+  label?: string;
 }) {
   const options = useMemo<string[]>(
     () =>
@@ -202,17 +186,23 @@ export function TimezoneSelect({
     return options.filter((tz) => tz.toLowerCase().includes(q)).slice(0, 50);
   }, [options, query]);
 
-  const display = value === null ? "auto · system local" : value;
+  const mine = viewerTimezone();
+  const panelZone = getPanelZone();
+  const display =
+    value ?? (inherit ? "Same as the panel" : "Not set");
 
   return (
     <Combobox
-      value={value ?? AUTO_VALUE}
-      onChange={(v: string | null) => onChange(v === AUTO_VALUE || !v ? null : v)}
+      value={value ?? FOLLOW}
+      onChange={(v: string | null) => {
+        if (!v) return;
+        onChange(v === FOLLOW ? null : v);
+      }}
       immediate
     >
       <div className="relative w-full max-w-64">
         <ComboboxInput
-          aria-label="Timezone"
+          aria-label={label}
           displayValue={() => display}
           onChange={(e) => setQuery(e.target.value)}
           className="h-10 w-full rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 pr-8 font-mono text-[16px] sm:text-[14px] coarse:h-11 text-(--color-text) focus:border-(--color-accent) focus:outline-none"
@@ -227,12 +217,22 @@ export function TimezoneSelect({
           </span>
         </ComboboxButton>
         <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-(--radius-control) border border-(--color-border-strong) bg-(--color-surface-2) py-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)]">
-          <ComboboxOption
-            value={AUTO_VALUE}
-            className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
-          >
-            auto · system local
-          </ComboboxOption>
+          {inherit && query.length === 0 ? (
+            <ComboboxOption
+              value={FOLLOW}
+              className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
+            >
+              Same as the panel{panelZone ? ` · ${panelZone}` : ""}
+            </ComboboxOption>
+          ) : null}
+          {!inherit && mine && query.length === 0 ? (
+            <ComboboxOption
+              value={mine}
+              className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
+            >
+              Your time zone · {mine}
+            </ComboboxOption>
+          ) : null}
           {filtered.map((tz) => (
             <ComboboxOption
               key={tz}

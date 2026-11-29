@@ -175,6 +175,7 @@ const summarisePanel = (
   is_paused: p.is_paused,
   is_off: p.is_off,
   brightness: p.brightness,
+  timezone: p.timezone,
   online: isOnline(p.last_seen),
   last_seen: p.last_seen,
   last_updated: p.last_updated,
@@ -1346,6 +1347,42 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "set_timezone",
+      {
+        title: "Set a panel's time zone",
+        description:
+          "Set where a panel lives: an IANA zone like 'America/Los_Angeles'. Clock-type modes (clock, pong, tetris, aquarium, city) show this local time unless the mode sets its own zone. null clears it (the device's own clock).",
+        inputSchema: {
+          name: z.string().min(1).describe("Panel name."),
+          timezone: z.string().min(1).nullable().describe("IANA zone, or null to clear."),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async ({ name, timezone }) => {
+        const panel = await panelByName(name);
+        if (!panel) return err(`No panel named '${name}'. Try list_panels.`);
+        if (timezone) {
+          try {
+            new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+          } catch {
+            return err(`'${timezone}' isn't an IANA time zone (try e.g. 'Europe/Berlin').`);
+          }
+        }
+        await supabase
+          .from("panels")
+          .update({ timezone, last_updated: new Date().toISOString() })
+          .eq("id", panel.id)
+          .throwOnError();
+        return ok({ name, timezone });
+      },
+    );
+
+    server.registerTool(
       "clear_messages",
       {
         title: "Clear the text queue",
@@ -1671,6 +1708,7 @@ export async function GET(): Promise<Response> {
     <li><code>set_paused</code> — freeze/resume render loop</li>
     <li><code>set_off</code> — power-toggle: render fully black, mode + queue preserved</li>
     <li><code>set_brightness</code> — global 0–1 brightness multiplier</li>
+    <li><code>set_timezone</code> — where the panel lives (clock modes use it)</li>
     <li><code>clear_messages</code> — wipe text queue</li>
     <li><code>delete_message</code> — remove one entry</li>
     <li><code>reorder_messages</code> — reshuffle the queue</li>

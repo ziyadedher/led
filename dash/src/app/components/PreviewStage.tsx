@@ -1,5 +1,6 @@
 "use client";
 
+import { ExclamationTriangleIcon } from "@heroicons/react/20/solid";
 import { useEffect, useMemo, useState } from "react";
 
 import { MatrixPreview } from "./MatrixPreview";
@@ -12,6 +13,7 @@ import { defaultLifeConfig, type LifeSceneConfig } from "@/app/scenes/types";
 import { useLifeScene } from "@/app/scenes/life";
 import type { PanelIndexRow, PanelMode } from "@/utils/actions";
 import { onLive, overlayLabel, useLiveChannel } from "@/utils/live";
+import { relativeTime } from "@/utils/offline";
 import { TIME_MODES } from "@/utils/matrix/timeModes";
 import { wasmSupported } from "@/utils/matrix/wasm";
 import { useNow } from "@/utils/useNow";
@@ -115,7 +117,28 @@ export function PreviewStage({
         label={`Preview of ${panel.name}`}
         live
       />
-      {caption && !compact ? (
+      {offline && !compact ? (
+        // One place for "this panel is offline", overlaid on the screen
+        // so switching panels never moves the layout.
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-4 sm:p-7">
+          <p
+            role="status"
+            className="pg-float flex max-w-full items-start gap-2 rounded-(--radius-md) px-3 py-2 text-left sm:gap-2.5 sm:px-3.5 sm:py-2.5"
+          >
+            <ExclamationTriangleIcon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-(--color-amber-text)" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-bold text-(--color-text) sm:text-[13.5px]">
+                {panel.name} is offline
+                <span className="font-normal text-(--color-text-muted)"> · <span className="max-sm:hidden">seen </span>{relativeTime(panel.last_seen, now)}</span>
+              </span>
+              <span className="block text-[12.5px] text-(--color-text-muted) max-sm:hidden">
+                Settings apply when it&apos;s back. Reactions won&apos;t reach it.
+              </span>
+            </span>
+          </p>
+        </div>
+      ) : null}
+      {caption && !compact && !offline ? (
         <p
           role="status"
           className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-4 sm:p-5 ${liftCaption ? "mb-9" : ""}`}

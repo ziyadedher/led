@@ -37,8 +37,8 @@ export function Sheet({
           transition
           className={[
             "pg-float flex w-full flex-col overflow-hidden",
-            "rounded-t-[24px] lg:max-w-2xl lg:rounded-[24px]",
-            size === "full" ? "h-[92dvh] lg:h-[min(80dvh,820px)]" : "max-h-[85dvh]",
+            "rounded-t-[24px] lg:rounded-[24px]",
+            size === "full" ? "h-[92dvh] lg:h-[min(86dvh,900px)] lg:max-w-5xl" : "max-h-[85dvh] lg:max-w-2xl",
             "transition duration-250 ease-out data-closed:translate-y-8 data-closed:opacity-0 lg:data-closed:translate-y-2 lg:data-closed:scale-[0.98]",
           ].join(" ")}
         >

@@ -3,7 +3,6 @@
 import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
-  Squares2X2Icon,
 } from "@heroicons/react/20/solid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,6 +27,8 @@ import { EmptyState, FOCUS_RING, Kbd } from "@/app/components/ui";
 import { PanelContext } from "@/app/context";
 import { SCENES } from "@/app/scenes";
 import { ModeGallery } from "@/app/scenes/ModeGallery";
+import { ModeStrip } from "@/app/scenes/ModeStrip";
+import { setPanelZone } from "@/utils/localTime";
 import { MODES, modeMeta } from "@/app/scenes/types";
 import {
   entries,
@@ -92,6 +93,8 @@ export default function Page() {
   const meta = modeMeta(activeMode);
 
   const offline = activePanel ? isOffline(activePanel.last_seen, now) : false;
+  // Previews of clock-type modes show the selected panel's local time.
+  setPanelZone(activePanel?.timezone);
 
   // The active panel's mode_config, fetched separately from the light
   // index and only when it actually moved (egress).
@@ -162,7 +165,12 @@ export default function Page() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
+  // "/" opens the gallery with its search focused.
+  const [gallerySearch, setGallerySearch] = useState(false);
+  const openGallery = (search = false) => {
+    setGallerySearch(search);
+    setGalleryOpen(true);
+  };
   const [miniPreview, setMiniPreview] = useState(false);
   // Phones: while a text field in the inspector has focus the on-screen
   // keyboard takes half the screen, so the sticky preview drops to its
@@ -195,12 +203,7 @@ export default function Page() {
       const idx = list.findIndex((p) => p.id === panelId);
       if (e.key === "/") {
         e.preventDefault();
-        if (window.matchMedia("(min-width: 1024px)").matches) {
-          setInspectorTab("modes");
-          requestAnimationFrame(() => searchRef.current?.focus());
-        } else {
-          setGalleryOpen(true);
-        }
+        openGallery(true);
       } else if (e.key === "?") {
         setShortcutsOpen(true);
       } else if (e.key === "[" || e.key === "]") {
@@ -221,10 +224,8 @@ export default function Page() {
         }
       } else if (e.key === "d") {
         setDoodleOpen(true);
-      } else if (e.key === "s") {
-        setInspectorTab("settings");
       } else if (e.key === "m") {
-        setInspectorTab("modes");
+        openGallery();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -439,83 +440,19 @@ export default function Page() {
           >
             {activePanel ? (
               <>
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
-                      {meta.label}
-                    </h2>
-                    <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setGalleryOpen(true)}
-                    className={`mt-1 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-(--color-border-strong) bg-(--color-surface-2) px-4 text-[14px] font-semibold text-(--color-text) hover:border-(--color-accent)/60 lg:hidden ${FOCUS_RING}`}
-                  >
-                    <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent-deep)" />
-                    Change
-                  </button>
+                <ModeStrip
+                  current={activeMode}
+                  pending={pending}
+                  onPick={pickMode}
+                  onOpenAll={() => openGallery()}
+                />
+                <div className="mt-4 mb-4">
+                  <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">{meta.label}</h2>
+                  <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
                 </div>
 
-                {offline ? (
-                  <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber-text)">
-                    {activePanel.name} is offline. Changes are saved and apply when it reconnects.
-                  </p>
-                ) : activeMode !== "text" ? (
-                  <p className="mb-4 flex items-center gap-2 text-[12.5px] text-(--color-text-faint)">
-                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-(--color-phosphor)" />
-                    Edits go live on {activePanel.name} as you make them.
-                  </p>
-                ) : null}
 
-                {/* Desktop tabs: Settings | Modes. */}
-                <div
-                  role="tablist"
-                  aria-label="Inspector"
-                  className="mb-5 hidden gap-2 lg:flex"
-                >
-                  {(["settings", "modes"] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      role="tab"
-                      type="button"
-                      id={`inspector-tab-${tab}`}
-                      aria-selected={inspectorTab === tab}
-                      aria-controls={`inspector-panel-${tab}`}
-                      tabIndex={inspectorTab === tab ? 0 : -1}
-                      onClick={() => setInspectorTab(tab)}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                          const next = tab === "settings" ? "modes" : "settings";
-                          setInspectorTab(next);
-                          document.getElementById(`inspector-tab-${next}`)?.focus();
-                        }
-                      }}
-                      className={[
-                        "pg-option",
-                        FOCUS_RING,
-                      ].join(" ")}
-                    >
-                      {tab === "settings" ? "Settings" : "All modes"}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  id="inspector-panel-settings"
-                  role="tabpanel"
-                  aria-labelledby="inspector-tab-settings"
-                  className={inspectorTab === "settings" ? "" : "lg:hidden"}
-                >
-                  {settings}
-                </div>
-                <div
-                  id="inspector-panel-modes"
-                  role="tabpanel"
-                  aria-labelledby="inspector-tab-modes"
-                  className={inspectorTab === "modes" ? "hidden lg:block" : "hidden"}
-                >
-                  {inspectorTab === "modes" ? gallery({ columns: "grid-cols-2 xl:grid-cols-3" }) : null}
-                </div>
+                {settings}
               </>
             ) : null}
           </section>
@@ -569,14 +506,16 @@ export default function Page() {
         description={activePanel ? `Tap one to show it on ${activePanel.name}.` : undefined}
         size="full"
       >
-        {galleryOpen ? gallery({ columns: "grid-cols-2 sm:grid-cols-3" }) : null}
+        {galleryOpen
+          ? gallery({ columns: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4", autoFocus: gallerySearch })
+          : null}
       </Sheet>
 
       <Sheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard shortcuts">
         <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 pb-2 text-[14px]">
           {[
             ["/", "Search modes"],
-            ["M / S", "Modes / Settings tab"],
+            ["M", "Change mode"],
             ["1 – 9", "Jump to panel"],
             ["R", "Reactions (then 1 – 7 to send one)"],
             ["D", "Doodle live on the panel"],
@@ -595,7 +534,11 @@ export default function Page() {
         </dl>
       </Sheet>
 
-      <AppearanceSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <AppearanceSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        panel={activePanel ?? null}
+      />
 
       <Toaster />
     </PanelContext.Provider>

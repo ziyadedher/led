@@ -80,7 +80,6 @@ export function MazeComposer({ panelId, config }: { panelId: string; config: Maz
         />
       </ControlRow>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <Fader
         label="speed"

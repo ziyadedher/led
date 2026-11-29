@@ -39,7 +39,16 @@ export function clampNum(
   return round ? Math.round(v) : v;
 }
 
-/** Optional IANA timezone string (null = the panel's local time). */
+/** The viewer's IANA zone (suggested when a panel has none set). */
+export function viewerTimezone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/** A mode's own IANA zone; null = the panel's zone. */
 export function parseTimezone(raw: unknown): string | null {
   return typeof raw === "string" && raw.length > 0 ? raw : null;
 }

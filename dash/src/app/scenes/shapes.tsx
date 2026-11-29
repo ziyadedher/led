@@ -84,57 +84,24 @@ export function ShapesComposer({
           role="radiogroup"
           aria-label="Shape"
           onKeyDown={shapeRadio.onKeyDown}
-          className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-3"
+          className="flex flex-wrap gap-1.5"
         >
-          {SHAPES.map((s, i) => {
-            const active = s.id === draft.kind;
-            return (
-              <button
-                key={s.id}
-                {...shapeRadio.itemProps(s.id, i)}
-                title={s.blurb}
-                className={[
-                  "flex items-center gap-3 px-3 py-2.5 text-left transition-colors",
-                  FOCUS_RING,
-                  "focus-visible:ring-inset",
-                  active
-                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
-                    : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
-                ].join(" ")}
-              >
-                <span
-                  aria-hidden
-                  className={[
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border font-mono text-[15px] leading-none",
-                    active
-                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent-deep)"
-                      : "border-(--color-border) bg-(--color-bg)/60 text-(--color-text-dim)",
-                  ].join(" ")}
-                >
-                  {s.glyph}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[14px] font-semibold">
-                    {s.label}
-                  </span>
-                  <span
-                    className={[
-                      "truncate text-[12.5px]",
-                      active
-                        ? "text-(--color-accent-deep)"
-                        : "text-(--color-text-faint)",
-                    ].join(" ")}
-                  >
-                    {s.blurb}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+          {SHAPES.map((sh, i) => (
+            <button
+              key={sh.id}
+              {...shapeRadio.itemProps(sh.id, i)}
+              title={sh.blurb}
+              className={`pg-option gap-1.5 ${FOCUS_RING}`}
+            >
+              <span aria-hidden className="font-mono">
+                {sh.glyph}
+              </span>
+              {sentence(sh.label)}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -151,7 +118,6 @@ export function ShapesComposer({
         ariaLabel="Rotation speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Face opacity — 0 = wireframe-only, 1 = fully filled. Edges
        * are always drawn on top at full brightness regardless. */}
@@ -174,7 +140,6 @@ export function ShapesComposer({
         onChange={(depth_shade) => update({ ...draft, depth_shade })}
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Color */}
       <SolidColorPicker
@@ -184,3 +149,5 @@ export function ShapesComposer({
     </ComposerShell>
   );
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

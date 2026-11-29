@@ -33,9 +33,24 @@ function formatter(tz: string): Intl.DateTimeFormat | null {
   return formatters.get(tz) ?? null;
 }
 
-/** Offset (ms) to add to UTC to get wall-clock time in `tz` (null = browser local). */
+// The selected panel's own zone (panels.timezone). A mode with no zone
+// of its own shows the panel's local time, like the driver does; set
+// by the page whenever the selected panel (or its zone) changes.
+let panelZone: string | null = null;
+export function setPanelZone(tz: string | null | undefined) {
+  panelZone = tz || null;
+}
+export function getPanelZone(): string | null {
+  return panelZone;
+}
+
+/**
+ * Offset (ms) to add to UTC to get wall-clock time in `tz`; null = the
+ * selected panel's zone, else the browser's.
+ */
 export function zoneOffsetMs(tz: string | null | undefined, at: Date = new Date()): number {
   const local = -at.getTimezoneOffset() * 60_000;
+  tz = tz || panelZone;
   if (!tz) return local;
   const fmt = formatter(tz);
   if (!fmt) return local;

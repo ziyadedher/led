@@ -344,7 +344,6 @@ export function GifComposer({
 
       {upload && editing ? (
         <>
-          <div className="border-t border-(--color-hairline)" />
           <CropEditor
             key={upload.id}
             source={upload.source}
@@ -361,7 +360,6 @@ export function GifComposer({
 
       {hasFrames && !editing ? (
         <>
-          <div className="border-t border-(--color-hairline)" />
 
           <Fader
             label="speed"
@@ -377,7 +375,6 @@ export function GifComposer({
             ariaLabel="GIF speed"
           />
 
-          <div className="border-t border-(--color-hairline)" />
 
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-4">
             <Stat label="frames" value={pad(config.frames.length, 2)} />

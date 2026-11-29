@@ -101,44 +101,19 @@ export function FxComposer({
           role="radiogroup"
           aria-label="Effect"
           onKeyDown={effectRadio.onKeyDown}
-          className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-5"
+          className="flex flex-wrap gap-1.5"
         >
-          {EFFECTS.map((e, i) => {
-            const active = e.id === draft.effect;
-            return (
-              <button
-                key={e.id}
-                {...effectRadio.itemProps(e.id, i)}
-                className={[
-                  "flex flex-col items-center gap-1.5 px-2 py-2.5 transition-colors",
-                  FOCUS_RING,
-                  "focus-visible:ring-inset",
-                  active
-                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
-                    : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
-                ].join(" ")}
-              >
-                <span
-                  aria-hidden
-                  className={[
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border font-mono text-[15px] leading-none",
-                    active
-                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent-deep)"
-                      : "border-(--color-border) bg-(--color-bg)/60 text-(--color-text-dim)",
-                  ].join(" ")}
-                >
-                  {e.glyph}
-                </span>
-                <span className="w-full truncate text-center text-[12.5px]">
-                  {e.label}
-                </span>
-              </button>
-            );
-          })}
+          {EFFECTS.map((e, i) => (
+            <button key={e.id} {...effectRadio.itemProps(e.id, i)} className={`pg-option gap-1.5 ${FOCUS_RING}`}>
+              <span aria-hidden className="font-mono">
+                {e.glyph}
+              </span>
+              {sentence(e.label)}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Palette */}
       <div className="space-y-2.5">
@@ -158,7 +133,6 @@ export function FxComposer({
         />
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -177,3 +151,5 @@ export function FxComposer({
     </ComposerShell>
   );
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -22,7 +22,7 @@ const CLK_GPIO: u8 = 17;
 const PIO_GPIOS: [u8; 14] = [
     5, 13, 6, 12, 16, 23, // R1 G1 B1 R2 G2 B2
     22, 26, 27, 20, 24, // A B C D E
-    4, 21, // OE LAT
+    4, 21,       // OE LAT
     CLK_GPIO, // CLK (side-set)
 ];
 

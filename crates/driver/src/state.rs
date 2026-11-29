@@ -216,7 +216,7 @@ async fn get_text(builder: postgrest::Builder) -> anyhow::Result<(u16, String)> 
 /// Every `panels` column the driver reads except the (possibly
 /// multi-MB) `mode_config`. Keep in sync with [`Panel`].
 const SMALL_PANEL_COLUMNS: &str =
-    "id,name,scroll,is_paused,is_off,flash,last_updated,mode,brightness,config_updated_at";
+    "id,name,scroll,is_paused,is_off,flash,last_updated,mode,brightness,timezone,config_updated_at";
 
 /// What sync knows about the state it currently holds.
 #[derive(Debug, Default, Clone)]
@@ -375,7 +375,11 @@ async fn maybe_download(
     };
 
     let mut config_unchanged = false;
-    let panel = match plan_pull(held, &probe.last_updated, probe.config_updated_at.as_deref()) {
+    let panel = match plan_pull(
+        held,
+        &probe.last_updated,
+        probe.config_updated_at.as_deref(),
+    ) {
         PullPlan::UpToDate => {
             tracing::debug!("State is up to date, skipping download");
             return Ok(None);
@@ -384,14 +388,19 @@ async fn maybe_download(
             // Only small columns moved `last_updated` (pause, brightness,
             // off, flash, entries...): skip re-downloading the config.
             tracing::debug!("Downloading panel information (config unchanged)...");
-            let panel =
-                fetch_panel(panel_id, client, SMALL_PANEL_COLUMNS, REQUEST_TIMEOUT).await?;
-            if panel.config_updated_at == held.config_updated_at {
-                config_unchanged = true;
-                panel
-            } else {
+            // A 400 here most likely means a newer column (e.g.
+            // `timezone`) isn't on this server yet: pull the full row.
+            match fetch_panel(panel_id, client, SMALL_PANEL_COLUMNS, REQUEST_TIMEOUT).await {
+                Ok(panel) if panel.config_updated_at == held.config_updated_at => {
+                    config_unchanged = true;
+                    panel
+                }
                 // The config changed between probe and fetch.
-                fetch_panel(panel_id, client, "*", FULL_ROW_TIMEOUT).await?
+                Ok(_) => fetch_panel(panel_id, client, "*", FULL_ROW_TIMEOUT).await?,
+                Err(e) => {
+                    tracing::warn!("small-column fetch failed ({e:#}); pulling the full row");
+                    fetch_panel(panel_id, client, "*", FULL_ROW_TIMEOUT).await?
+                }
             }
         }
         PullPlan::FullRow => {
@@ -631,7 +640,10 @@ mod tests {
 
     #[test]
     fn plan_pull_skips_when_last_updated_unchanged() {
-        assert_eq!(plan_pull(&held("t1", Some("c1"), true), "t1", Some("c2")), PullPlan::UpToDate);
+        assert_eq!(
+            plan_pull(&held("t1", Some("c1"), true), "t1", Some("c2")),
+            PullPlan::UpToDate
+        );
     }
 
     #[test]
@@ -645,11 +657,20 @@ mod tests {
     #[test]
     fn plan_pull_fetches_full_row_when_config_moved_or_unknown() {
         // Config changed.
-        assert_eq!(plan_pull(&held("t1", Some("c1"), true), "t2", Some("c2")), PullPlan::FullRow);
+        assert_eq!(
+            plan_pull(&held("t1", Some("c1"), true), "t2", Some("c2")),
+            PullPlan::FullRow
+        );
         // Server lacks the column (migration unapplied).
-        assert_eq!(plan_pull(&held("t1", None, true), "t2", None), PullPlan::FullRow);
+        assert_eq!(
+            plan_pull(&held("t1", None, true), "t2", None),
+            PullPlan::FullRow
+        );
         // Nothing held yet (first pull).
-        assert_eq!(plan_pull(&held("", Some("c1"), false), "t2", Some("c1")), PullPlan::FullRow);
+        assert_eq!(
+            plan_pull(&held("", Some("c1"), false), "t2", Some("c1")),
+            PullPlan::FullRow
+        );
     }
 
     #[test]
@@ -698,7 +719,10 @@ mod tests {
             let s = state.read();
             (s.config_generation, s.prepared.clone(), s.version)
         };
-        assert!(prepared1.0.is_some(), "image config should be prepared by sync");
+        assert!(
+            prepared1.0.is_some(),
+            "image config should be prepared by sync"
+        );
 
         // Same config re-downloaded in full (no config_updated_at yet):
         // identical parsed Arc, same generation, new version.

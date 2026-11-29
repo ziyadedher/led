@@ -64,8 +64,7 @@ pub async fn run(
     };
 
     loop {
-        match connect_and_listen(&ws_url, &ctx).await
-        {
+        match connect_and_listen(&ws_url, &ctx).await {
             Ok(()) => tracing::warn!("Realtime WebSocket closed cleanly, reconnecting"),
             Err(err) => tracing::warn!(error = ?err, "Realtime WebSocket failed, retrying"),
         }
@@ -78,7 +77,10 @@ fn build_ws_url(supabase_url: &str, anon_key: &str) -> anyhow::Result<String> {
     let scheme_swap = base
         .strip_prefix("https://")
         .map(|rest| format!("wss://{rest}"))
-        .or_else(|| base.strip_prefix("http://").map(|rest| format!("ws://{rest}")))
+        .or_else(|| {
+            base.strip_prefix("http://")
+                .map(|rest| format!("ws://{rest}"))
+        })
         .with_context(|| format!("supabase_url has unrecognized scheme: {supabase_url}"))?;
     Ok(format!(
         "{scheme_swap}/realtime/v1/websocket?apikey={anon_key}&vsn=1.0.0"
@@ -94,7 +96,13 @@ struct Listener<'a> {
 }
 
 async fn connect_and_listen(ws_url: &str, ctx: &Listener<'_>) -> anyhow::Result<()> {
-    let Listener { anon_key, panel_id, nudge_tx, held_last_updated, live_tx } = *ctx;
+    let Listener {
+        anon_key,
+        panel_id,
+        nudge_tx,
+        held_last_updated,
+        live_tx,
+    } = *ctx;
     tracing::info!("Connecting to Supabase Realtime...");
     let (mut ws, _resp) = timeout(CONNECT_TIMEOUT, connect_async(ws_url))
         .await
@@ -218,8 +226,7 @@ fn should_nudge_value(value: &Value, held_last_updated: &str) -> bool {
             // Skip the self-loop: our own last_seen heartbeat updates
             // round-trip through Realtime as panel UPDATEs — every
             // nudge for those would re-probe an unchanged row.
-            !(is_last_seen_only_panel_update(value)
-                || is_panel_update_at(value, held_last_updated))
+            !(is_last_seen_only_panel_update(value) || is_panel_update_at(value, held_last_updated))
         }
         Some("phx_error" | "phx_close") => {
             tracing::warn!(frame = %value, "Realtime control frame indicates trouble");
@@ -273,9 +280,7 @@ fn parse_timestamp(s: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
 /// `last_seen`. Phoenix payload shape:
 ///   { payload: { data: { table, type, record, old_record } } }
 fn is_last_seen_only_panel_update(frame: &Value) -> bool {
-    let data = frame
-        .get("payload")
-        .and_then(|p| p.get("data"));
+    let data = frame.get("payload").and_then(|p| p.get("data"));
     let Some(data) = data else { return false };
     if data.get("type").and_then(Value::as_str) != Some("UPDATE") {
         return false;
@@ -336,12 +341,18 @@ mod tests {
     fn heartbeat_update_with_pk_only_old_record_does_not_nudge() {
         assert!(!should_nudge(&panel_update(HELD), HELD));
         // Same instant, Postgres text format.
-        assert!(!should_nudge(&panel_update("2026-11-28 10:00:00.123456+00"), HELD));
+        assert!(!should_nudge(
+            &panel_update("2026-11-28 10:00:00.123456+00"),
+            HELD
+        ));
     }
 
     #[test]
     fn panel_update_that_moves_last_updated_nudges() {
-        assert!(should_nudge(&panel_update("2026-11-28T10:00:01+00:00"), HELD));
+        assert!(should_nudge(
+            &panel_update("2026-11-28T10:00:01+00:00"),
+            HELD
+        ));
         // Unparseable → nudge (safe default).
         assert!(should_nudge(&panel_update("not a time"), HELD));
         // Nothing held yet.
@@ -371,13 +382,20 @@ mod tests {
                          "payload": { "kind": "confetti" } }
         })
         .to_string();
-        assert!(matches!(classify(&frame, HELD), Frame::Live(LiveEvent::Overlay(_))));
-        assert!(!should_nudge(&frame, HELD), "a reaction must never trigger a row pull");
+        assert!(matches!(
+            classify(&frame, HELD),
+            Frame::Live(LiveEvent::Overlay(_))
+        ));
+        assert!(
+            !should_nudge(&frame, HELD),
+            "a reaction must never trigger a row pull"
+        );
     }
 
     #[test]
     fn control_and_reply_frames_do_not_nudge() {
-        let reply = json!({ "event": "phx_reply", "topic": "phoenix", "payload": { "status": "ok" } });
+        let reply =
+            json!({ "event": "phx_reply", "topic": "phoenix", "payload": { "status": "ok" } });
         assert!(!should_nudge(&reply.to_string(), HELD));
         assert!(!should_nudge("not json", HELD));
     }

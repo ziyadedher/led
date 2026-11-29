@@ -53,7 +53,6 @@ export function SwarmComposer({ panelId, config }: { panelId: string; config: Sw
         ariaLabel="Boid count"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Trail persistence + flight speed */}
       <Fader
@@ -82,7 +81,6 @@ export function SwarmComposer({ panelId, config }: { panelId: string; config: Sw
         ariaLabel="Flight speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Boid/trail color */}
       <div>

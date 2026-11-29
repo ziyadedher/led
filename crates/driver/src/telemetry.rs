@@ -149,9 +149,7 @@ where
     let authorization = authorization.filter(|s| !s.is_empty());
 
     let Some(endpoint) = endpoint else {
-        let meter_provider = SdkMeterProvider::builder()
-            .with_resource(resource)
-            .build();
+        let meter_provider = SdkMeterProvider::builder().with_resource(resource).build();
         global::set_meter_provider(meter_provider.clone());
         let metrics = Arc::new(Metrics::new(&global::meter(SERVICE_NAME_VALUE)));
         return Ok((
