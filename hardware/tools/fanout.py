@@ -1,11 +1,16 @@
-"""GND fanout: a short trace from every GND SMD pad to a via into the In1 plane.
+"""GND fanout: a short trace from every GND SMD pad to a via into the GND plane or pour.
 
 Done before autorouting, while the board is empty, so every pad gets room;
 the tracks and vias are locked so Freerouting routes around them.
 """
+import os
 import pcbnew
 
-VIA_D, VIA_DRILL = pcbnew.FromMM(0.45), pcbnew.FromMM(0.2)  # JLCPCB 4-layer min is 0.4/0.2
+# JLCPCB minimum vias: 0.4/0.2 mm on 4 layers, 0.5/0.3 mm drill on 2.
+if os.environ.get("LAYERS", "4") == "4":
+    VIA_D, VIA_DRILL = pcbnew.FromMM(0.45), pcbnew.FromMM(0.2)
+else:
+    VIA_D, VIA_DRILL = pcbnew.FromMM(0.6), pcbnew.FromMM(0.3)
 TRACE_W = pcbnew.FromMM(0.25)
 CLEAR = pcbnew.FromMM(0.2)
 

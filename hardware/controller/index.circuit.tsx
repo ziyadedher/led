@@ -2,9 +2,10 @@
  * LED panel controller, rev 0.1 (draft).
  *
  * Plugs straight onto a 64x64 HUB75 panel's input header (female 2x8 on the
- * bottom side), drives it from an ESP32-S3 through 5V level shifters, and
- * carries the panel's physical controls: magnetic knob (AS5600 under the knob
- * shaft), toggle switch, ambient light sensor, accelerometer.
+ * bottom side) and drives it from an ESP32-S3 through 5V level shifters. An
+ * accelerometer lives here (it only needs to be rigid with the panel); the
+ * knob, toggle and light sensor are on the controls board on the case's side
+ * wall (hardware/controls), reached through one 8-way JST-SH cable (J5).
  *
  * Power: 5V DC screw terminal (passes straight through to a second terminal
  * for the panel's power cable) and/or USB-C (logic only, for flashing/logs).
@@ -17,14 +18,13 @@ import { ESP32_S3_WROOM_1_N16R8 } from "./imports/ESP32_S3_WROOM_1_N16R8"
 import { SN74AHCT245PWR } from "./imports/SN74AHCT245PWR"
 import { USBLC6_2SC6 } from "./imports/USBLC6_2SC6"
 import { LIS3DHTR } from "./imports/LIS3DHTR"
-import { ALS_PT19_315C_L177_TR8 } from "./imports/ALS_PT19_315C_L177_TR8"
 import { TS_1187A_B_A_B } from "./imports/TS_1187A_B_A_B"
 import { KF301_5_0_2P } from "./imports/KF301_5_0_2P"
 import { SMBJ5_0A } from "./imports/SMBJ5_0A"
 import { SS34 } from "./imports/SS34"
 import { A_0603L050YR } from "./imports/A_0603L050YR"
 import { SM04B_SRSS_TB_LF__SN_ } from "./imports/SM04B_SRSS_TB_LF__SN_"
-import { S2B_PH_K_S_LF__SN_ } from "./imports/S2B_PH_K_S_LF__SN_"
+import { SM08B_SRSS_TB_LF__SN_ } from "./imports/SM08B_SRSS_TB_LF__SN_"
 import { TYPE_C_31_M_12 } from "./imports/TYPE_C_31_M_12"
 
 // ---- Pin map (single source of truth; the firmware's pin profile must match) ----
@@ -36,8 +36,13 @@ export const GPIO = {
   },
   i2cSda: "IO47",
   i2cScl: "IO21",
-  ambientLight: "IO1", // ADC1_CH0
+  // Controls board (via J5). Pull-ups and debounce caps live on this board.
+  ambientLight: "IO1", // ADC1_CH0: the light sensor's analog output
   toggle: "IO14",
+  encA: "IO2",
+  encB: "IO42",
+  encSw: "IO41",
+  controlsSpare: "IO48", // spare line to the controls board (e.g. an indicator LED)
   v5Sense: "IO39",
   statusLed: "IO38",
   accelInt: "IO40",
@@ -218,24 +223,6 @@ export default () => (
     <trace from={`U2.${GPIO.i2cSda}`} to="net.SDA" />
     <trace from={`U2.${GPIO.i2cScl}`} to="net.SCL" />
 
-    {/* AS5600(L) magnetic angle sensor; the case's knob shaft carries a diametric magnet right above it.
-        Not stocked for JLCPCB assembly: hand-solder (owner has AS5600L parts) or consign. */}
-    <chip
-      name="U6" footprint="soic8" manufacturerPartNumber="AS5600L-ASOM"
-      pinLabels={{ pin1: "VDD5V", pin2: "VDD3V3", pin3: "OUT", pin4: "GND", pin5: "PGO", pin6: "SDA", pin7: "SCL", pin8: "DIR" }}
-      pcbX={8} pcbY={-8}
-      doNotPlace
-    />
-    <trace from="U6.VDD5V" to="net.V3_3" />
-    <trace from="U6.VDD3V3" to="net.V3_3" />
-    <trace from="U6.GND" to="net.GND" />
-    <trace from="U6.DIR" to="net.GND" />
-    <trace from="U6.SDA" to="net.SDA" />
-    <trace from="U6.SCL" to="net.SCL" />
-    {/* Datasheet: 100nF on VDD5V and 1uF on VDD3V3 (both tied to 3V3 for 3.3V operation). */}
-    {cap("C8", "100nF", C100N, "U6.VDD5V", "net.GND", 12, -8)}
-    {cap("C10", "1uF", C1U, "U6.VDD3V3", "net.GND", 12, -10.5)}
-
     {/* LIS3DH accelerometer (I2C addr 0x18): tilt-reactive sims. */}
     <LIS3DHTR name="U7" pcbX={-24} pcbY={-6} />
     <trace from="U7.VDD" to="net.V3_3" />
@@ -250,22 +237,36 @@ export default () => (
     <trace from="U7.INT1" to={`U2.${GPIO.accelInt}`} />
     {cap("C9", "100nF", C100N, "U7.VDD", "net.GND", -27.5, -6)}
 
-    {/* Ambient light (phototransistor -> ADC) for auto-brightness. Needs a window in the case. */}
-    <ALS_PT19_315C_L177_TR8 name="Q1" pcbX={-27} pcbY={-14} />
-    <trace from="Q1.C" to="net.V3_3" />
-    <trace from="Q1.E" to="net.ALS" />
-    {res("R11", "10k", R10K, "net.ALS", "net.GND", -26, -10)}
-    <trace from="net.ALS" to={`U2.${GPIO.ambientLight}`} />
-
-    {/* Toggle switch (JST-PH 2P, active low). The AS5600 knob is the dimmer; a pot can go on Qwiic later. */}
-    <S2B_PH_K_S_LF__SN_ name="J5" pcbX={5.5} pcbY={-15.9} pcbRotation={180} />
-    <trace from="J5.pin1" to="net.TOGGLE" />
+    {/* Controls board cable (JST-SH 8-way, opening at the board edge). The board carries an EC11
+        encoder with push switch, the toggle, and the ALS-PT19 light sensor with its load resistor. */}
+    <SM08B_SRSS_TB_LF__SN_ name="J5" pcbX={7} pcbY={-19.2} />
+    <trace from="J5.pin1" to="net.V3_3" />
     <trace from="J5.pin2" to="net.GND" />
+    <trace from="J5.pin3" to="net.ENC_A" />
+    <trace from="J5.pin4" to="net.ENC_B" />
+    <trace from="J5.pin5" to="net.ENC_SW" />
+    <trace from="J5.pin6" to="net.TOGGLE" />
+    <trace from="J5.pin7" to="net.ALS" />
+    <trace from="J5.pin8" to="net.CTRL_SPARE" />
+    <trace from="J5.pin9" to="net.GND" />
+    <trace from="J5.pin10" to="net.GND" />
+    <trace from="net.ENC_A" to={`U2.${GPIO.encA}`} />
+    <trace from="net.ENC_B" to={`U2.${GPIO.encB}`} />
+    <trace from="net.ENC_SW" to={`U2.${GPIO.encSw}`} />
     <trace from="net.TOGGLE" to={`U2.${GPIO.toggle}`} />
-    {res("R12", "10k", R10K, "net.V3_3", "net.TOGGLE", 3, -12)}
+    <trace from="net.ALS" to={`U2.${GPIO.ambientLight}`} />
+    <trace from="net.CTRL_SPARE" to={`U2.${GPIO.controlsSpare}`} />
+    {/* Switches pull to GND on the controls board; 10k pull-ups here, and 100nF on the encoder
+        lines (10k x 100nF = 1 ms) to soften contact bounce. */}
+    {res("R11", "10k", R10K, "net.V3_3", "net.ENC_A", 3, -14.5, 90)}
+    {res("R12", "10k", R10K, "net.V3_3", "net.ENC_B", 5, -14.5, 90)}
+    {res("R13", "10k", R10K, "net.V3_3", "net.ENC_SW", 7, -14.5, 90)}
+    {res("R14", "10k", R10K, "net.V3_3", "net.TOGGLE", 9, -14.5, 90)}
+    {cap("C8", "100nF", C100N, "net.ENC_A", "net.GND", 4, -11.5)}
+    {cap("C10", "100nF", C100N, "net.ENC_B", "net.GND", 7, -11.5)}
 
     {/* STEMMA QT / Qwiic I2C expansion. */}
-    <SM04B_SRSS_TB_LF__SN_ name="J7" pcbX={14} pcbY={-19.3} pcbRotation={180} />
+    <SM04B_SRSS_TB_LF__SN_ name="J7" pcbX={17} pcbY={-19.3} />
     <trace from="J7.pin1" to="net.GND" />
     <trace from="J7.pin2" to="net.V3_3" />
     <trace from="J7.pin3" to="net.SDA" />

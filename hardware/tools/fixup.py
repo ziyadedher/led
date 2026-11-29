@@ -72,10 +72,10 @@ if len(pour) == 2:
         x += STEP
 # Fragments the grid missed are GND pads walled in by fine-pitch neighbours
 # (e.g. the LIS3DH's LGA pads). Fan one pad per fragment out: a short
-# trace away from the part's centre to a small via (0.45/0.2 mm, inside
-# JLCPCB's 4-layer limits) into the plane.
+# trace away from the part's centre to a small via (fanout.py's size, at
+# JLCPCB's minimum for the layer count) into the plane or pour.
 filler.Fill(zones)
-SMALL_D, SMALL_DRILL = pcbnew.FromMM(0.45), pcbnew.FromMM(0.2)
+from fanout import VIA_D as SMALL_D, VIA_DRILL as SMALL_DRILL  # per-layer-count fab minimums
 reach = SMALL_D // 2 + pcbnew.FromMM(0.3)
 def gnd_vias():
     return [t for t in b.GetTracks() if isinstance(t, pcbnew.PCB_VIA) and t.GetNetname() == "GND"]

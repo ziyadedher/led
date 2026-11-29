@@ -31,13 +31,16 @@ build:
 check:
     cargo check --workspace
 
-# tscircuit -> KiCad -> Freerouting -> DRC -> fab files in
-# hardware/controller/out/fab. Needs bun, KiCad 10 (kicad-cli + pcbnew
-# Python) and kikit; fetches a pinned Freerouting on first run. Fails on
-# any DRC error or unrouted net.
-# Build, route and check the controller PCB (~10 min)
-hw-check:
-    cd hardware/controller && bun install --frozen-lockfile >/dev/null && ./check.sh
+# tscircuit -> KiCad -> Freerouting -> DRC -> fab files, a STEP model and
+# part positions in hardware/<board>/out. Boards: controller (the ESP32
+# board on the panel) and controls (knob, toggle and light sensor on the
+# case wall). Needs bun, KiCad 10 (kicad-cli + pcbnew Python) and kikit;
+# fetches a pinned Freerouting on first run. Fails on any DRC error or
+# unrouted net.
+# Build, route and check a PCB: controller (~10 min) or controls
+hw-check board="controller":
+    cd hardware/{{ board }} && bun install --frozen-lockfile >/dev/null
+    hardware/tools/check.sh hardware/{{ board }}
 
 # Drop the cached OS image so the next `flash-sd` re-downloads.
 refresh-image-cache:

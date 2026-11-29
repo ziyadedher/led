@@ -2,7 +2,8 @@
 
 A small board that plugs straight onto a 64×64 HUB75 panel's input header
 and replaces the Raspberry Pi: an ESP32-S3 drives the panel through 5 V
-level shifters, and the board carries the panel's physical controls.
+level shifters. The knob, toggle and light sensor are on a separate board
+on the case's side wall (`hardware/controls`), reached by one cable.
 
 - **MCU:** ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM), native USB-C
   for flashing and logs, BOOT and RESET buttons.
@@ -14,10 +15,11 @@ level shifters, and the board carries the panel's physical controls.
   the logic only. Each source reaches the 3.3 V LDO through a Schottky, so
   neither back-feeds the other. Firmware can read whether panel power is
   present on IO39.
-- **Controls:** AS5600L magnetic angle sensor under the knob (the dimmer),
-  a toggle switch on a JST-PH connector, an ambient-light phototransistor
-  for auto-brightness, a LIS3DH accelerometer, and a Qwiic/STEMMA QT
-  connector for anything else.
+- **Controls:** J5, an 8-way JST-SH connector for the controls board (3V3,
+  GND, encoder A/B, encoder push, toggle, light sensor, a spare line), with
+  the pull-up resistors and the encoder's debounce capacitors here. Also a
+  LIS3DH accelerometer, which only needs to be rigid with the panel, and a
+  Qwiic/STEMMA QT connector (J7) for anything else.
 - **Board:** 60 × 45 mm, 4 layers (JLCPCB's standard stackup): signals on
   top, a solid GND plane under them on In1, a third signal layer on In2,
   signals and GND pour on the bottom. No copper on any layer under the
@@ -30,10 +32,11 @@ covers both.
 ## Building
 
 ```sh
-just hw-check
+just hw-check controller
 ```
 
-This runs `check.sh`:
+This runs `hardware/tools/check.sh` (shared with the controls board) with
+the settings in `board.conf`:
 
 1. tscircuit places the parts and exports KiCad files.
 2. `route.py` sets up the stackup and net classes, gives every GND pad a
@@ -43,6 +46,8 @@ This runs `check.sh`:
    silkscreen, and re-applies the antenna keepout.
 4. KiCad runs DRC; kikit writes gerbers and the placement file, and
    `bom.py` writes the BOM from the board's part numbers, all to `out/fab/`.
+   It also writes `out/board.step` (3D model) and `out/positions.json` (the
+   connector and mounting-hole positions, for the case).
 
 It exits non-zero on any DRC error or unrouted net. Expect about 10
 minutes, almost all of it autorouting.
@@ -53,15 +58,11 @@ run.
 
 ## Before ordering
 
-- **U6 (AS5600L)** isn't stocked for JLCPCB assembly. It's excluded from
-  the assembly files; hand-solder it (SOIC-8) or send it as a consigned part.
 - **J2 (HUB75 socket)** sits on the bottom side and is left out of
   assembly; solder it by hand. The screw terminals and JST connectors are in
   the BOM; JLCPCB assembles through-hole parts for an extra fee, or leave
   them off the order and solder them too.
 - **Part rotations:** check every part in JLCPCB's placement preview,
   especially polarised ones (diodes, LED, the ICs).
-- **Q1 (ALS-PT19) and the AS5600 pinout:** confirm against the datasheets
-  in the order review.
 - **USB-only power:** USB 4.75 V minus the fuse and Schottky leaves the
   AMS1117 near its dropout. Fine for flashing; run the panel from J3.
