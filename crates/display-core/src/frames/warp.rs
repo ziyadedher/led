@@ -315,11 +315,27 @@ fn lattice(x: i32, y: i32, seed: u32) -> f32 {
     (hash2(x, y, seed) >> 8) as f32 * (1.0 / 16_777_216.0)
 }
 
+/// `v.floor() as i32` without the libm call: ARMv6's VFPv2 has no
+/// rounding-mode floor, so `f32::floor` is a library call on the Pi
+/// Zero W, issued several times per pixel here. Truncate (one VCVT),
+/// then step down for negative non-integers. Bit-identical to
+/// `floor() as i32` for every in-range input (and NaN → 0 in both).
+/// Only on 32-bit ARM: wasm (the dash preview) and x86/aarch64 have a
+/// native floor instruction, and there the cast form measured slower.
+#[cfg(target_arch = "arm")]
+#[inline]
+#[allow(clippy::cast_possible_truncation)]
+#[allow(clippy::cast_precision_loss)]
 fn floori(v: f32) -> i32 {
-    #[allow(clippy::cast_possible_truncation)]
-    {
-        v.floor() as i32
-    }
+    let i = v as i32;
+    i.saturating_sub(i32::from(v < i as f32))
+}
+
+#[cfg(not(target_arch = "arm"))]
+#[inline]
+#[allow(clippy::cast_possible_truncation)]
+fn floori(v: f32) -> i32 {
+    v.floor() as i32
 }
 
 /// Hermite fade for the interpolation weights — kills the lattice

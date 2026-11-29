@@ -164,10 +164,7 @@ where
         // embedded-graphics' fill_*/clear default impls all route
         // through draw_iter, so this catches every mode + the flash
         // overlay without each renderer knowing about brightness.
-        let mut dimmed = BrightnessTarget {
-            inner: canvas,
-            scale: brightness,
-        };
+        let mut dimmed = BrightnessTarget::new(canvas, brightness);
         dispatch(frame, step, sims, &mut dimmed)
     }
 }
@@ -208,13 +205,39 @@ where
 /// `DrawTarget` wrapper that scales every pixel's color by `scale`
 /// before forwarding to the real canvas. Used to apply the panel's
 /// global brightness as a final multiply.
+///
+/// The multiply is precomputed into a 256-entry LUT once per frame:
+/// `(c as f32 * scale) as u8` per channel per pixel was ~12k float
+/// multiplies + saturating float→int conversions a frame, which on
+/// the Pi Zero W's VFPv2 cost several times the render of a cheap
+/// scene. The table holds exactly those values, so output is
+/// bit-identical.
 struct BrightnessTarget<'a, D> {
     inner: &'a mut D,
-    scale: f32,
+    lut: [u8; 256],
 }
 
-#[allow(clippy::cast_possible_truncation)]
-#[allow(clippy::cast_sign_loss)]
+impl<'a, D> BrightnessTarget<'a, D> {
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_sign_loss)]
+    fn new(inner: &'a mut D, scale: f32) -> Self {
+        let mut lut = [0u8; 256];
+        for (c, out) in (0u8..=255).zip(lut.iter_mut()) {
+            *out = (f32::from(c) * scale) as u8;
+        }
+        Self { inner, lut }
+    }
+}
+
+#[inline]
+fn scale_rgb(lut: &[u8; 256], c: Rgb888) -> Rgb888 {
+    Rgb888::new(
+        lut[usize::from(c.r())],
+        lut[usize::from(c.g())],
+        lut[usize::from(c.b())],
+    )
+}
+
 impl<D> DrawTarget for BrightnessTarget<'_, D>
 where
     D: DrawTarget<Color = Rgb888> + OriginDimensions,
@@ -226,13 +249,23 @@ where
     where
         I: IntoIterator<Item = Pixel<Rgb888>>,
     {
-        let s = self.scale;
-        let scale = |c: u8| (f32::from(c) * s) as u8;
-        self.inner.draw_iter(
-            pixels
-                .into_iter()
-                .map(|Pixel(p, c)| Pixel(p, Rgb888::new(scale(c.r()), scale(c.g()), scale(c.b())))),
-        )
+        let lut = &self.lut;
+        self.inner
+            .draw_iter(pixels.into_iter().map(|Pixel(p, c)| Pixel(p, scale_rgb(lut, c))))
+    }
+
+    fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Rgb888>,
+    {
+        let lut = &self.lut;
+        self.inner
+            .fill_contiguous(area, colors.into_iter().map(|c| scale_rgb(lut, c)))
+    }
+
+    fn fill_solid(&mut self, area: &Rectangle, color: Rgb888) -> Result<(), Self::Error> {
+        let c = scale_rgb(&self.lut, color);
+        self.inner.fill_solid(area, c)
     }
 }
 
