@@ -163,6 +163,20 @@ body {
 }
 
 
+/* Faces loaded from the Google Fonts stylesheet in layout.tsx. */
+:root {
+  --font-rounded: "M PLUS Rounded 1c";
+  --font-pop: "Mochiy Pop One";
+  --font-unbounded: "Unbounded";
+  --font-outfit: "Outfit";
+  --font-fredoka: "Fredoka";
+  --font-nunito: "Nunito";
+  --font-archivo-black: "Archivo Black";
+  --font-karla: "Karla";
+  --font-vt323: "VT323";
+  --font-spacemono: "Space Mono";
+}
+
 /* Each skin paints its own page backdrop (gradients, paper bars, glows). */
 body {
   background-image: var(--page-bg, none);
