@@ -31,6 +31,14 @@ build:
 check:
     cargo check --workspace
 
+# tscircuit -> KiCad -> Freerouting -> DRC -> fab files in
+# hardware/controller/out/fab. Needs bun, KiCad 10 (kicad-cli + pcbnew
+# Python) and kikit; fetches a pinned Freerouting on first run. Fails on
+# any DRC error or unrouted net.
+# Build, route and check the controller PCB (~10 min)
+hw-check:
+    cd hardware/controller && bun install --frozen-lockfile >/dev/null && ./check.sh
+
 # Drop the cached OS image so the next `flash-sd` re-downloads.
 refresh-image-cache:
     rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/led/raspios-lite-{{ arch }}.img.xz"
