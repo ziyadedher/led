@@ -123,8 +123,13 @@ where
     let speed = scene.speed.clamp(0.05, 16.0);
     // Two non-commensurate rotation rates so the shape doesn't
     // visually "lock" to a single axis.
-    let yaw = (step as f32) * 0.022 * speed;
-    let pitch = (step as f32) * 0.015 * speed;
+    // Angles are formed in f64 and folded onto one turn before
+    // narrowing: `step as f32` loses whole steps past 2^24 (~3 days
+    // of unpaused uptime) and the rotation visibly stutters, then
+    // freezes. The f32 constants are widened as-is so the angle sequence
+    // at ordinary uptimes matches the old f32 math.
+    let yaw = rotation_angle(step, 0.022, speed);
+    let pitch = rotation_angle(step, 0.015, speed);
 
     let vertices = vertices_of(scene.kind);
 
@@ -383,6 +388,14 @@ fn face_normal_z(
     let len = (ab.0 * ab.0 + ab.1 * ab.1 + ab.2 * ab.2).sqrt()
         * (ac.0 * ac.0 + ac.1 * ac.1 + ac.2 * ac.2).sqrt();
     if len < 1e-6 { 0.0 } else { nz / len }
+}
+
+/// `step · rate · speed` radians, folded onto [0, 2π) in f64 so the
+/// result keeps full f32 precision at any uptime.
+#[allow(clippy::cast_possible_truncation)]
+#[allow(clippy::cast_precision_loss)]
+fn rotation_angle(step: usize, rate: f32, speed: f32) -> f32 {
+    ((step as f64 * f64::from(rate) * f64::from(speed)) % std::f64::consts::TAU) as f32
 }
 
 fn rotate_y(x: f32, y: f32, z: f32, a: f32) -> (f32, f32, f32) {
