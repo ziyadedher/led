@@ -1025,3 +1025,37 @@ fn third_wave_configs_parse_from_sparse_json() {
     let _: display_core::aquarium::AquariumSceneConfig = serde_json::from_str("{}").unwrap();
     let _: display_core::city::CitySceneConfig = serde_json::from_str("{}").unwrap();
 }
+
+/// The dash hand-mirrors each new scene's defaults (dash/src/app/scenes/
+/// types.ts `DEFAULT_*_CONFIG`) and sends them, plus a `now` for the
+/// time-of-day scenes and an extra `timezone` the renderer ignores.
+/// Those exact JSON shapes must deserialize to the Rust defaults, or a
+/// field rename would silently reset a panel's whole config.
+#[test]
+fn dash_default_configs_round_trip_to_rust_defaults() {
+    use serde_json::{json, Value};
+    let now = json!({ "hour": 21, "minute": 30, "second": 0, "millis": 0 });
+    let cases: Vec<(&str, Value)> = vec![
+        ("Tetris", json!({ "palette": "Classic", "color": { "r": 255, "g": 138, "b": 44 }, "cell": 3, "format": "H24", "speed": 1, "seconds_bar": false, "timezone": null, "now": now })),
+        ("Fireworks", json!({ "density": 1, "palette": "Festive", "shape": "Mix", "finale_minutes": 10, "ground": true })),
+        ("Aquarium", json!({ "theme": "Reef", "fish": 7, "speed": 1, "follow_daylight": true, "bubbles": true, "timezone": null, "now": now })),
+        ("City", json!({ "seed": 7, "theme": "Classic", "traffic": true, "timelapse": false, "timezone": null, "now": now })),
+        ("Maze", json!({ "algorithm": "Cycle", "solver": "Flood", "palette": "Rainbow", "speed": 1 })),
+        ("Sort", json!({ "algorithm": "Cycle", "style": "Bars", "palette": "Rainbow", "speed": 1, "labels": true })),
+    ];
+    for (tag, dash) in cases {
+        let from_dash: Mode = serde_json::from_value(json!({ tag: dash.clone() }))
+            .unwrap_or_else(|e| panic!("{tag}: dash default rejected: {e}"));
+        let mut rust_default: Value =
+            serde_json::to_value(serde_json::from_value::<Mode>(json!({ tag: { "now": now } })).unwrap())
+                .unwrap();
+        let mut got = serde_json::to_value(from_dash).unwrap();
+        // Compare field-for-field (floats normalise through f32).
+        for v in [&mut rust_default, &mut got] {
+            if let Some(o) = v.get_mut(tag).and_then(Value::as_object_mut) {
+                o.remove("timezone");
+            }
+        }
+        assert_eq!(got, rust_default, "{tag}: dash default differs from Rust default");
+    }
+}
