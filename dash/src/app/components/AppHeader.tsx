@@ -1,5 +1,6 @@
 "use client";
 
+import { Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 
 import { LiveDot } from "./LiveDot";
@@ -17,9 +18,11 @@ import { useNow } from "@/utils/useNow";
 export function AppHeader({
   realtimeStatus,
   onShowShortcuts,
+  onShowSettings,
 }: {
   realtimeStatus: RealtimeStatus;
   onShowShortcuts: () => void;
+  onShowSettings: () => void;
 }) {
   const { data } = panels.get.useSWR();
   const now = useNow(5_000);
@@ -64,6 +67,15 @@ export function AppHeader({
           className={`pg-key pg-key--small hidden lg:inline-flex ${FOCUS_RING}`}
         >
           Shortcuts
+        </button>
+        <button
+          type="button"
+          onClick={onShowSettings}
+          aria-label="Settings"
+          title="Settings"
+          className={`pg-key pg-key--small pg-key--icon h-10 w-10 ${FOCUS_RING}`}
+        >
+          <Cog6ToothIcon aria-hidden className="h-5 w-5" />
         </button>
       </div>
     </header>

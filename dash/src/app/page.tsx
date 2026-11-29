@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppHeader } from "@/app/components/AppHeader";
+import { AppearanceSheet } from "@/app/components/AppearanceSheet";
 import { type ColorState } from "@/app/components/ColorPicker";
 import { Composer } from "@/app/components/Composer";
 import {
@@ -160,6 +161,7 @@ export default function Page() {
 
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
   const [miniPreview, setMiniPreview] = useState(false);
   // Phones: while a text field in the inspector has focus the on-screen
@@ -313,7 +315,11 @@ export default function Page() {
     <PanelContext.Provider value={panelId}>
       <div className="min-h-dvh lg:grid lg:h-dvh lg:grid-cols-[288px_minmax(0,1fr)_minmax(400px,460px)] lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden">
         <div className="sticky top-0 z-30 lg:static lg:col-span-3">
-          <AppHeader realtimeStatus={realtimeStatus} onShowShortcuts={() => setShortcutsOpen(true)} />
+          <AppHeader
+            realtimeStatus={realtimeStatus}
+            onShowShortcuts={() => setShortcutsOpen(true)}
+            onShowSettings={() => setSettingsOpen(true)}
+          />
         </div>
 
         {/* Phone: panel pills. */}
@@ -588,6 +594,8 @@ export default function Page() {
           ))}
         </dl>
       </Sheet>
+
+      <AppearanceSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <Toaster />
     </PanelContext.Provider>

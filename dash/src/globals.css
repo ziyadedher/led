@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./skins.css";
 
 @plugin "@tailwindcss/forms";
 
@@ -133,39 +134,6 @@
   }
 }
 
-/* Night light: same toy, dim room. Device colours don't change. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #1f1526;
-    --color-surface: #2b1e33;
-    --color-surface-2: #3a2843;
-    --color-surface-3: #45304f;
-    --color-hairline: #4a3654;
-    --color-border: #4a3654;
-    --color-border-strong: #7a6185;
-    --color-text: #fcf0f6;
-    --color-text-muted: #d5bfdb;
-    --color-text-dim: #d5bfdb;
-    --color-text-faint: #ae97b4;
-    --color-accent: #ff83ad;
-    --color-accent-deep: #ff5e97;
-    --color-accent-fade: color-mix(in srgb, #ff83ad 22%, transparent);
-    --color-phosphor: #5be8b6;
-    --color-phosphor-fade: color-mix(in srgb, #5be8b6 30%, transparent);
-    --color-amber: #ffd35c;
-    --color-amber-text: #ffd35c;
-    --color-phosphor-text: #5be8b6;
-    --color-danger: #ff7385;
-    --color-sky: #78c2ff;
-    --color-screen: #0c070f;
-    --color-bezel-edge: #120a16;
-    --shadow-key: 0 3px 0 0 #160e1b;
-    --shadow-key-accent: 0 3px 0 0 #c43b6e;
-    --shadow-bezel: 0 6px 0 0 #120a16, 0 18px 40px -16px rgb(0 0 0 / 0.7);
-    --shadow-float: 0 12px 32px -12px rgb(0 0 0 / 0.75);
-    color-scheme: dark;
-  }
-}
 
 html {
   /* Phones: no rubber-band reveal of a white page behind the bench. */
@@ -306,6 +274,11 @@ body::before {
  * these classes. */
 
 @layer components {
+/* Display face weight/tracking vary per skin (skins.css). */
+.font-display {
+  font-weight: var(--display-weight, 400);
+}
+
 /* Key: a squishy plastic button that presses into its depth edge. */
 .pg-key {
   display: inline-flex;
@@ -314,7 +287,7 @@ body::before {
   gap: 8px;
   min-height: 44px;
   padding: 0 18px;
-  border: 1.5px solid var(--color-border);
+  border: var(--pg-bw, 1.5px) solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text);
@@ -371,7 +344,7 @@ body::before {
 .pg-option {
   min-height: 36px;
   padding: 0 14px;
-  border: 1.5px solid var(--color-border);
+  border: var(--pg-bw, 1.5px) solid var(--color-border);
   border-radius: 999px;
   background: var(--color-surface);
   color: var(--color-text-muted);
@@ -392,6 +365,10 @@ body::before {
   border-color: var(--color-accent-deep);
   color: var(--color-accent-ink);
   box-shadow: 0 2px 0 0 var(--color-accent-deep);
+}
+[data-skin="pixel"] .pg-option,
+[data-skin="sticker"] .pg-option {
+  border-radius: var(--radius-sm);
 }
 .pg-option:active {
   transform: translateY(1px);
@@ -446,7 +423,7 @@ body::before {
 
 /* Sheet / toast / dock surfaces float. */
 .pg-float {
-  border: 1.5px solid var(--color-border);
+  border: var(--pg-bw, 1.5px) solid var(--color-border);
   background: var(--color-surface);
   box-shadow: var(--shadow-float);
 }

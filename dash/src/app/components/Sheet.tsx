@@ -30,7 +30,7 @@ export function Sheet({
     <Dialog open={open} onClose={onClose} transition className="relative z-50">
       <div
         aria-hidden
-        className="fixed inset-0 bg-[#3b2141]/45 backdrop-blur-[3px] transition-opacity duration-200 data-closed:opacity-0"
+        className="fixed inset-0 bg-black/40 backdrop-blur-[3px] transition-opacity duration-200 data-closed:opacity-0"
       />
       <div className="fixed inset-0 flex items-end justify-center lg:items-center lg:p-8">
         <DialogPanel
