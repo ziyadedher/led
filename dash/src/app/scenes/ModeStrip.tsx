@@ -51,7 +51,7 @@ export function ModeStrip({
             type="button"
             onClick={() => (on ? undefined : onPick(id))}
             aria-current={on ? "true" : undefined}
-            className={`group flex w-[68px] shrink-0 flex-col items-center gap-1.5 rounded-(--radius-sm) ${FOCUS_RING}`}
+            className={`group flex w-[78px] shrink-0 flex-col items-center gap-1.5 rounded-(--radius-sm) ${FOCUS_RING}`}
           >
             <span
               className={[
@@ -83,7 +83,7 @@ export function ModeStrip({
         type="button"
         onClick={onOpenAll}
         aria-keyshortcuts="M"
-        className={`group flex w-[68px] shrink-0 flex-col items-center gap-1.5 rounded-(--radius-sm) ${FOCUS_RING}`}
+        className={`group flex w-[78px] shrink-0 flex-col items-center gap-1.5 rounded-(--radius-sm) ${FOCUS_RING}`}
       >
         <span className="grid h-[60px] w-[60px] place-items-center rounded-(--radius-sm) border-(length:--pg-bw) border-dashed border-(--color-border-strong) text-(--color-text-muted) transition-colors group-hover:border-(--color-accent) group-hover:text-(--color-accent-deep)">
           <Squares2X2Icon aria-hidden className="h-6 w-6" />
