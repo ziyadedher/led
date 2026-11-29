@@ -3,7 +3,6 @@
 import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
-  ChevronUpDownIcon,
 } from "@heroicons/react/20/solid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,6 +27,8 @@ import { EmptyState, FOCUS_RING, Kbd } from "@/app/components/ui";
 import { PanelContext } from "@/app/context";
 import { SCENES } from "@/app/scenes";
 import { ModeGallery } from "@/app/scenes/ModeGallery";
+import { ModeStrip } from "@/app/scenes/ModeStrip";
+import { setPanelZone } from "@/utils/localTime";
 import { MODES, modeMeta } from "@/app/scenes/types";
 import {
   entries,
@@ -92,6 +93,8 @@ export default function Page() {
   const meta = modeMeta(activeMode);
 
   const offline = activePanel ? isOffline(activePanel.last_seen, now) : false;
+  // Previews of clock-type modes show the selected panel's local time.
+  setPanelZone(activePanel?.timezone);
 
   // The active panel's mode_config, fetched separately from the light
   // index and only when it actually moved (egress).
@@ -437,25 +440,14 @@ export default function Page() {
           >
             {activePanel ? (
               <>
-                {/* The mode's name is the switcher: tap it to pick another. */}
-                <div className="mb-4">
-                  <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
-                    <button
-                      type="button"
-                      onClick={() => openGallery()}
-                      aria-keyshortcuts="M"
-                      aria-haspopup="dialog"
-                      title="Change mode (M)"
-                      className={`group -mx-1.5 inline-flex max-w-full items-center gap-1.5 rounded-(--radius-sm) px-1.5 text-left ${FOCUS_RING}`}
-                    >
-                      <span className="min-w-0 truncate">{meta.label}</span>
-                      <ChevronUpDownIcon
-                        aria-hidden
-                        className="h-6 w-6 shrink-0 text-(--color-text-faint) transition-colors group-hover:text-(--color-accent-deep)"
-                      />
-                      <span className="sr-only">, change mode</span>
-                    </button>
-                  </h2>
+                <ModeStrip
+                  current={activeMode}
+                  pending={pending}
+                  onPick={pickMode}
+                  onOpenAll={() => openGallery()}
+                />
+                <div className="mt-4 mb-4">
+                  <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">{meta.label}</h2>
                   <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
                 </div>
 
@@ -463,15 +455,8 @@ export default function Page() {
                   <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber-text)">
                     {activePanel.name} is offline. Changes are saved and apply when it reconnects.
                   </p>
-                ) : activeMode !== "text" ? (
-                  <p className="mb-4 flex items-center gap-2 text-[12.5px] text-(--color-text-faint)">
-                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-(--color-phosphor)" />
-                    Edits go live on {activePanel.name} as you make them.
-                  </p>
                 ) : null}
 
-                {/* The current mode's settings are always here; other
-                    modes live in the gallery sheet ("Change mode"). */}
                 {settings}
               </>
             ) : null}
@@ -554,7 +539,11 @@ export default function Page() {
         </dl>
       </Sheet>
 
-      <AppearanceSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <AppearanceSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        panel={activePanel ?? null}
+      />
 
       <Toaster />
     </PanelContext.Provider>

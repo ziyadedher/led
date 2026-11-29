@@ -2,14 +2,12 @@
 
 import { useCallback, useState } from "react";
 
-import { modeMeta, viewerTimezone } from "@/app/scenes/types";
+import { modeMeta } from "@/app/scenes/types";
 import { panels, type PanelMode } from "@/utils/actions";
 import { recallModeConfig, rememberModeConfig } from "@/utils/modeConfigCache";
 import { pushToast } from "@/utils/toast";
 
 const RECENTS_KEY = "led:recent-modes";
-
-const ZONED_MODES: ReadonlySet<PanelMode> = new Set<PanelMode>(["clock", "tetris", "aquarium", "city"]);
 
 export function readRecents(): PanelMode[] {
   try {
@@ -107,13 +105,7 @@ export function useModeSwitch({
       // Undo restores exactly what was overwritten (the remembered copy
       // would already be this write when the mode doesn't change).
       const previousConfig = outgoing;
-      let toWrite = opts.config ?? recallModeConfig(panelId, next) ?? {};
-      // Clock-type modes without a zone would run on the panel's system
-      // clock (Europe/London on a stock Pi image); pin the viewer's zone.
-      if (ZONED_MODES.has(next) && !(typeof toWrite.timezone === "string" && toWrite.timezone)) {
-        const tz = viewerTimezone();
-        if (tz) toWrite = { ...toWrite, timezone: tz };
-      }
+      const toWrite = opts.config ?? recallModeConfig(panelId, next) ?? {};
       pushRecent(next);
       const run = () => panels.setMode.call(panelId, next, toWrite);
       try {

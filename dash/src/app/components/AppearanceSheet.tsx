@@ -8,7 +8,10 @@ import { Sheet } from "./Sheet";
 import { LogoMark } from "./LogoMark";
 import { FOCUS_RING } from "./ui";
 
+import { TimezoneSelect } from "@/app/scenes/clock";
+import { panels, type PanelIndexRow } from "@/utils/actions";
 import { SKINS, useAppearance, type Scheme, type SkinId } from "@/utils/appearance";
+import { pushToast } from "@/utils/toast";
 
 
 /**
@@ -16,7 +19,16 @@ import { SKINS, useAppearance, type Scheme, type SkinId } from "@/utils/appearan
  * system. Each skin card wears its own skin (data-skin on the card), in
  * the scheme currently chosen, so what you see is what you get.
  */
-export function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AppearanceSheet({
+  open,
+  onClose,
+  panel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The selected panel; its settings are shared with everyone. */
+  panel: PanelIndexRow | null;
+}) {
   const [{ skin, scheme }, set] = useAppearance();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -28,12 +40,41 @@ export function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () 
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="Settings" description="Saved on this device.">
+    <Sheet open={open} onClose={onClose} title="Settings">
       <div className="space-y-6 pb-2">
+        {panel ? (
+          <section aria-labelledby="panel-heading" className="space-y-3">
+            <div>
+              <h3 id="panel-heading" className="text-[17px] font-extrabold text-(--color-text)">
+                {panel.name}
+              </h3>
+              <p className="text-[13px] text-(--color-text-muted)">
+                Changes the panel for everyone who controls it.
+              </p>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[14px] font-semibold text-(--color-text)">Time zone</span>
+              <TimezoneSelect
+                inherit={false}
+                label={`${panel.name} time zone`}
+                value={panel.timezone ?? null}
+                onChange={(tz) => {
+                  panels.setTimezone
+                    .call(panel.id, tz)
+                    .catch(() => pushToast(`Couldn't change ${panel.name}'s time zone.`, { tone: "error" }));
+                }}
+              />
+            </div>
+          </section>
+        ) : null}
+
         <section aria-labelledby="look-heading" className="space-y-3">
-          <h3 id="look-heading" className="text-[17px] font-extrabold text-(--color-text)">
-            Look
-          </h3>
+          <div>
+            <h3 id="look-heading" className="text-[17px] font-extrabold text-(--color-text)">
+              Look
+            </h3>
+            <p className="text-[13px] text-(--color-text-muted)">Saved on this device.</p>
+          </div>
           <div
             role="radiogroup"
             aria-labelledby="look-heading"

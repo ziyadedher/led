@@ -144,7 +144,8 @@ impl LiveLayers {
         // Doodle: full strength, then fade, then wipe.
         let mut alpha = 0;
         if let Some(t) = self.last_stroke {
-            let ms = u64::try_from(now.saturating_duration_since(t).as_millis()).unwrap_or(u64::MAX);
+            let ms =
+                u64::try_from(now.saturating_duration_since(t).as_millis()).unwrap_or(u64::MAX);
             alpha = doodle_alpha(ms);
             if alpha == 0 {
                 self.doodle.clear();
@@ -195,20 +196,37 @@ mod tests {
 
     #[test]
     fn parses_overlay_and_doodle_broadcasts() {
-        let f = frame("overlay", json!({ "kind": "hearts", "text": "hi\u{1F600}", "seed": 3 }));
-        let Some(LiveEvent::Overlay(e)) = parse_broadcast(&f) else { panic!() };
+        let f = frame(
+            "overlay",
+            json!({ "kind": "hearts", "text": "hi\u{1F600}", "seed": 3 }),
+        );
+        let Some(LiveEvent::Overlay(e)) = parse_broadcast(&f) else {
+            panic!()
+        };
         assert_eq!(e.kind, OverlayKind::Hearts);
         assert_eq!(e.text.as_deref(), Some("hi?"));
-        let f = frame("doodle", json!({ "seq": 1, "c": [1, 2, 3], "p": [1, 1, 2, 2] }));
+        let f = frame(
+            "doodle",
+            json!({ "seq": 1, "c": [1, 2, 3], "p": [1, 1, 2, 2] }),
+        );
         assert!(matches!(parse_broadcast(&f), Some(LiveEvent::Doodle(_))));
     }
 
     #[test]
     fn ignores_unknown_or_malformed_broadcasts() {
-        assert_eq!(parse_broadcast(&frame("overlay", json!({ "kind": "lasers" }))), None);
+        assert_eq!(
+            parse_broadcast(&frame("overlay", json!({ "kind": "lasers" }))),
+            None
+        );
         assert_eq!(parse_broadcast(&frame("cursor", json!({}))), None);
-        assert_eq!(parse_broadcast(&frame("doodle", json!({ "p": "nope" }))), None);
-        assert_eq!(parse_broadcast(&json!({ "event": "postgres_changes" })), None);
+        assert_eq!(
+            parse_broadcast(&frame("doodle", json!({ "p": "nope" }))),
+            None
+        );
+        assert_eq!(
+            parse_broadcast(&json!({ "event": "postgres_changes" })),
+            None
+        );
     }
 
     fn hearts() -> LiveEvent {
@@ -279,7 +297,10 @@ mod tests {
         assert_eq!(held.key, f.key, "a held doodle doesn't force re-renders");
         let fading = live.poll(&rx, false, t0 + Duration::from_secs(32));
         assert!(fading.doodle.is_some_and(|d| d.alpha < 255));
-        assert!(live.poll(&rx, false, t0 + Duration::from_mins(1)).doodle.is_none());
+        assert!(live
+            .poll(&rx, false, t0 + Duration::from_mins(1))
+            .doodle
+            .is_none());
         assert!(!live.doodle.is_lit(), "canvas wiped after the fade");
     }
 }

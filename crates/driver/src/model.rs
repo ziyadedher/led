@@ -52,9 +52,15 @@ mod tests {
 
     #[test]
     fn classifies_pi5_and_others() {
-        assert_eq!(classify(Some("Raspberry Pi 5 Model B Rev 1.1")), PiModel::Pi5);
+        assert_eq!(
+            classify(Some("Raspberry Pi 5 Model B Rev 1.1")),
+            PiModel::Pi5
+        );
         assert_eq!(classify(Some("Raspberry Pi Zero W Rev 1.1")), PiModel::Bcm);
-        assert_eq!(classify(Some("Raspberry Pi 4 Model B Rev 1.4")), PiModel::Bcm);
+        assert_eq!(
+            classify(Some("Raspberry Pi 4 Model B Rev 1.4")),
+            PiModel::Bcm
+        );
         assert_eq!(classify(None), PiModel::Bcm);
     }
 }

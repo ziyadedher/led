@@ -15,6 +15,7 @@ import { SegmentedToggle } from "@/app/components/SegmentedToggle";
 import { SolidColorPicker } from "@/app/components/SolidColorPicker";
 import { parseRgb } from "@/utils/color";
 import { useComposerConfig } from "@/utils/useComposerConfig";
+import { sampleLocalTime } from "@/utils/localTime";
 
 /** Read a stored mode_config jsonb back into a typed config. */
 export function parsePongConfig(raw: unknown): PongSceneConfig {
@@ -29,13 +30,10 @@ export function parsePongConfig(raw: unknown): PongSceneConfig {
   return { color, speed, format };
 }
 
-/** Build the render frame: config + local wall-clock (the score). */
+/** Build the render frame: config + the panel's wall-clock (the score). */
 export function pongSceneFromConfig(config: PongSceneConfig): PongScene {
-  const d = new Date();
-  return {
-    ...config,
-    now: { hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() },
-  };
+  const { hour, minute, second } = sampleLocalTime(null);
+  return { ...config, now: { hour, minute, second } };
 }
 
 /**

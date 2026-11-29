@@ -23,7 +23,7 @@ export type PanelIndexRow = Omit<
   config_updated_at?: string | null;
 };
 const PANEL_INDEX_COLUMNS =
-  "id,name,description,mode,is_paused,is_off,brightness,scroll,last_seen,last_updated,driver_version";
+  "id,name,description,mode,is_paused,is_off,brightness,timezone,scroll,last_seen,last_updated,driver_version";
 
 /**
  * Cached config of ONE panel plus the `last_updated` it is known-true
@@ -679,6 +679,20 @@ export const panels = {
             .throwOnError();
         },
       );
+    },
+  },
+
+  /** The panel's IANA time zone (null = the device's own clock). */
+  setTimezone: {
+    call: async (panelId: string, timezone: string | null) => {
+      const last_updated = new Date().toISOString();
+      await patchPanelOptimistic(panelId, { timezone, last_updated }, async () => {
+        await supabase
+          .from("panels")
+          .update({ timezone, last_updated })
+          .eq("id", panelId)
+          .throwOnError();
+      });
     },
   },
 

@@ -18,12 +18,8 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use embedded_graphics::{
-    pixelcolor::Rgb888,
-    prelude::*,
-    Pixel,
-};
 use embedded_graphics::prelude::RgbColor;
+use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 
 /// Row-major pixel grid that the render core paints into. Cheap to
 /// allocate, implements `DrawTarget<Color = Rgb888>` so the existing
@@ -197,10 +193,7 @@ mod rpi {
         }
 
         fn present(&mut self, buffer: &PixelBuffer) -> anyhow::Result<()> {
-            let mut canvas = self
-                .canvas
-                .take()
-                .expect("canvas absent between frames");
+            let mut canvas = self.canvas.take().expect("canvas absent between frames");
             // rpi-led-panel double-buffers: the canvas handed back by
             // `update_on_vsync` is the one shown before, still holding
             // its pixels. When it already holds this buffer generation

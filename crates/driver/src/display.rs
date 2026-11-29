@@ -19,7 +19,7 @@ use display_core::{
     test::TestScene,
     tetris::TetrisSceneConfig,
     text::TextScene,
-    LocalTime, Scene, Mode, PanelState, SimHost,
+    LocalTime, Mode, PanelState, Scene, SimHost,
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -82,6 +82,11 @@ pub struct Panel {
     /// Defaults to full for rows predating the column.
     #[serde(default = "default_brightness")]
     pub brightness: f32,
+    /// Where the panel lives (IANA zone, migration 20261130000001).
+    /// Clock-type modes use it unless their config names a zone; `None`
+    /// falls back to the system clock.
+    #[serde(default)]
+    pub timezone: Option<String>,
 }
 
 fn default_brightness() -> f32 {
@@ -102,6 +107,7 @@ impl Default for Panel {
             mode_config: JsonValue::default(),
             config_updated_at: None,
             brightness: 1.0,
+            timezone: None,
         }
     }
 }
@@ -246,7 +252,13 @@ pub fn drive(
                     }))
                     .map(Some)
                 };
-                Some((mode, panel_state, step, snapshot.version, snapshot.panel.mode.clone()))
+                Some((
+                    mode,
+                    panel_state,
+                    step,
+                    snapshot.version,
+                    snapshot.panel.mode.clone(),
+                ))
             }
         };
 
@@ -255,7 +267,10 @@ pub fn drive(
             let render_started = Instant::now();
             let panicked = match mode {
                 Ok(Some(mode)) => {
-                    let scene = Scene { mode, panel: panel_state };
+                    let scene = Scene {
+                        mode,
+                        panel: panel_state,
+                    };
                     catch_unwind(AssertUnwindSafe(|| {
                         display_core::render_with_sims(&scene, step, &mut frame.sims, &mut buffer)
                     }))
@@ -362,7 +377,10 @@ const SETUP_MARKER_POLL: Duration = Duration::from_secs(1);
 
 impl SetupMarker {
     fn refresh(&mut self) {
-        if self.checked.is_some_and(|t| t.elapsed() < SETUP_MARKER_POLL) {
+        if self
+            .checked
+            .is_some_and(|t| t.elapsed() < SETUP_MARKER_POLL)
+        {
             return;
         }
         self.checked = Some(Instant::now());
@@ -460,13 +478,25 @@ fn sample_time(timezone: Option<&str>) -> ClockTime {
 /// or the Pi's system zone. Feeds the scenes that animate off the
 /// wall clock (tetris's drop sequence) or follow the time of day.
 fn sample_local(timezone: Option<&str>) -> LocalTime {
-    let tz = timezone.filter(|s| !s.is_empty()).and_then(|s| s.parse::<Tz>().ok());
+    let tz = timezone
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<Tz>().ok());
     let (h, m, s, ms) = if let Some(tz) = tz {
         let now = chrono::Utc::now().with_timezone(&tz);
-        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+        (
+            now.hour(),
+            now.minute(),
+            now.second(),
+            now.timestamp_subsec_millis(),
+        )
     } else {
         let now = Local::now();
-        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+        (
+            now.hour(),
+            now.minute(),
+            now.second(),
+            now.timestamp_subsec_millis(),
+        )
     };
     LocalTime {
         hour: u8::try_from(h).unwrap_or(0),
@@ -536,10 +566,7 @@ impl LifeState {
         let period_one = pops[0] == pops[1] && pops[1] == pops[2] && pops[2] == pops[3];
         let period_two = pops[0] == pops[2] && pops[1] == pops[3] && pops[0] != pops[1];
         let stalled = warmed_up && (period_one || period_two);
-        if stalled
-            || self.generations >= LIFE_RESEED_GENERATIONS
-            || self.lattice.population() < 5
-        {
+        if stalled || self.generations >= LIFE_RESEED_GENERATIONS || self.lattice.population() < 5 {
             self.reseed();
         }
     }
@@ -673,6 +700,7 @@ fn build_mode(
         *life_state = None;
         return Mode::Boot(BootScene::default());
     }
+    let panel_tz = snapshot.panel.timezone.as_deref();
     match snapshot.panel.mode.as_str() {
         "clock" => {
             *life_state = None;
@@ -686,9 +714,10 @@ fn build_mode(
             // time keeps advancing even though every other animated
             // mode honours the freeze via the static `step`.
             let now = if snapshot.panel.is_paused {
-                last_clock_now.unwrap_or_else(|| sample_time(config.timezone.as_deref()))
+                last_clock_now
+                    .unwrap_or_else(|| sample_time(config.timezone.as_deref().or(panel_tz)))
             } else {
-                let sampled = sample_time(config.timezone.as_deref());
+                let sampled = sample_time(config.timezone.as_deref().or(panel_tz));
                 *last_clock_now = Some(sampled);
                 sampled
             };
@@ -777,9 +806,7 @@ fn build_mode(
         }
         "fx" => {
             *life_state = None;
-            Mode::Fx(
-                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
-            )
+            Mode::Fx(serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default())
         }
         // Time-injected scenes (mirrors clock): config persisted,
         // `now` sampled here each frame. Sky math is UTC-based; pong
@@ -803,7 +830,7 @@ fn build_mode(
             *life_state = None;
             let config: PongSceneConfig =
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
-            let local = sample_time(None);
+            let local = sample_time(panel_tz);
             Mode::Pong(config.into_frame(PongTime {
                 hour: local.hour,
                 minute: local.minute,
@@ -817,21 +844,33 @@ fn build_mode(
             *life_state = None;
             let config: TetrisSceneConfig =
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
-            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            let now = local_now(
+                snapshot.panel.is_paused,
+                config.timezone.as_deref().or(panel_tz),
+                last_local_now,
+            );
             Mode::Tetris(config.into_frame(now))
         }
         "aquarium" => {
             *life_state = None;
             let config: AquariumSceneConfig =
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
-            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            let now = local_now(
+                snapshot.panel.is_paused,
+                config.timezone.as_deref().or(panel_tz),
+                last_local_now,
+            );
             Mode::Aquarium(config.into_frame(now))
         }
         "city" => {
             *life_state = None;
             let config: CitySceneConfig =
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
-            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            let now = local_now(
+                snapshot.panel.is_paused,
+                config.timezone.as_deref().or(panel_tz),
+                last_local_now,
+            );
             Mode::City(config.into_frame(now))
         }
         "fireworks" => {
@@ -850,9 +889,7 @@ fn build_mode(
         }
         "rd" => {
             *life_state = None;
-            Mode::Rd(
-                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
-            )
+            Mode::Rd(serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default())
         }
         "fluid" => {
             *life_state = None;
@@ -942,15 +979,21 @@ mod tests {
         let mut state = panel_state("gif", gif_config());
         state.prepared = PreparedSlot::default();
         let mut cache = ConfigCache::default();
-        let Some(CachedConfig::Gif(a)) = cache.fetch(&state) else { panic!() };
+        let Some(CachedConfig::Gif(a)) = cache.fetch(&state) else {
+            panic!()
+        };
         // A pause/brightness change bumps last_updated but not the
         // config generation: same parsed Arc.
         state.panel.last_updated = "t2".into();
         state.panel.is_paused = true;
-        let Some(CachedConfig::Gif(b)) = cache.fetch(&state) else { panic!() };
+        let Some(CachedConfig::Gif(b)) = cache.fetch(&state) else {
+            panic!()
+        };
         assert!(Arc::ptr_eq(&a, &b));
         state.config_generation += 1;
-        let Some(CachedConfig::Gif(c)) = cache.fetch(&state) else { panic!() };
+        let Some(CachedConfig::Gif(c)) = cache.fetch(&state) else {
+            panic!()
+        };
         assert!(!Arc::ptr_eq(&a, &c));
     }
 
@@ -963,7 +1006,10 @@ mod tests {
             portal_url: "10.42.0.1".into(),
         };
         let mut frame = FrameState::default();
-        assert!(matches!(frame.build_mode(&state, 0, Some(&setup)), Mode::Setup(_)));
+        assert!(matches!(
+            frame.build_mode(&state, 0, Some(&setup)),
+            Mode::Setup(_)
+        ));
     }
 
     #[test]
@@ -1007,7 +1053,12 @@ mod tests {
             limit: presents,
         };
         let (_tx, rx) = crate::live::channel();
-        let result = drive(Box::new(sink), &RwLock::new(state), &Metrics::detached(), &rx);
+        let result = drive(
+            Box::new(sink),
+            &RwLock::new(state),
+            &Metrics::detached(),
+            &rx,
+        );
         assert!(result.is_err(), "loop only ends via the sink error");
         let log = log.lock().unwrap();
         log.clone()
@@ -1048,7 +1099,12 @@ mod tests {
 
     #[test]
     fn local_now_freezes_while_paused() {
-        let frozen = LocalTime { hour: 1, minute: 2, second: 3, millis: 4 };
+        let frozen = LocalTime {
+            hour: 1,
+            minute: 2,
+            second: 3,
+            millis: 4,
+        };
         let mut last = Some(frozen);
         assert_eq!(local_now(true, None, &mut last), frozen);
         // Unpaused: samples fresh and remembers it.
@@ -1061,4 +1117,3 @@ mod tests {
         assert_eq!(none, Some(first));
     }
 }
-

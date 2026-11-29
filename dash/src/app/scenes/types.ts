@@ -39,12 +39,7 @@ export function clampNum(
   return round ? Math.round(v) : v;
 }
 
-/**
- * The viewer's IANA zone. A config with no zone falls back to the
- * panel's system clock, which on a stock Pi image is Europe/London, so
- * the dash fills in the zone of whoever is setting the panel up rather
- * than leave it blank (and the preview matches the panel).
- */
+/** The viewer's IANA zone (suggested when a panel has none set). */
 export function viewerTimezone(): string | null {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
@@ -53,9 +48,9 @@ export function viewerTimezone(): string | null {
   }
 }
 
-/** Stored IANA timezone, else the viewer's. */
+/** A mode's own IANA zone; null = the panel's zone. */
 export function parseTimezone(raw: unknown): string | null {
-  return typeof raw === "string" && raw.length > 0 ? raw : viewerTimezone();
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
 }
 
 /**

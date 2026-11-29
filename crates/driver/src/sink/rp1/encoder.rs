@@ -351,11 +351,7 @@ mod tests {
             0,
             "frame must end with OE disabled (panel blanked) so the inter-frame stall holds dark",
         );
-        assert_eq!(
-            last & RGB_MASK,
-            0,
-            "frame must end with no RGB channel lit",
-        );
+        assert_eq!(last & RGB_MASK, 0, "frame must end with no RGB channel lit",);
     }
 
     #[test]
