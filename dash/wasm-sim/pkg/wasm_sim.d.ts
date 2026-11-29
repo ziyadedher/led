@@ -10,6 +10,16 @@ export class Renderer {
      */
     constructor(width: number, height: number);
     /**
+     * Patch the injected local wall-clock time of the active scene
+     * without a JSON round-trip. The time-of-day scenes (tetris,
+     * aquarium, city) read `now` — tetris animates its drop sequence
+     * off `millis` — so call this every frame, before `tick`, with
+     * the browser's local `Date` (hours/minutes/seconds/ms). A no-op
+     * for other modes, and while the panel is paused/off (the frame
+     * freezes, mirroring the driver's freeze-on-pause).
+     */
+    setLocalTime(hour: number, minute: number, second: number, millis: number): void;
+    /**
      * Replace the renderable state (entries + panel scroll/pause/flash).
      * Pass a JSON string; we parse here so the JS shape is whatever
      * `serde` accepts on `Scene`.
