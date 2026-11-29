@@ -162,7 +162,12 @@ export default function Page() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
+  // "/" opens the gallery with its search focused.
+  const [gallerySearch, setGallerySearch] = useState(false);
+  const openGallery = (search = false) => {
+    setGallerySearch(search);
+    setGalleryOpen(true);
+  };
   const [miniPreview, setMiniPreview] = useState(false);
   // Phones: while a text field in the inspector has focus the on-screen
   // keyboard takes half the screen, so the sticky preview drops to its
@@ -195,12 +200,7 @@ export default function Page() {
       const idx = list.findIndex((p) => p.id === panelId);
       if (e.key === "/") {
         e.preventDefault();
-        if (window.matchMedia("(min-width: 1024px)").matches) {
-          setInspectorTab("modes");
-          requestAnimationFrame(() => searchRef.current?.focus());
-        } else {
-          setGalleryOpen(true);
-        }
+        openGallery(true);
       } else if (e.key === "?") {
         setShortcutsOpen(true);
       } else if (e.key === "[" || e.key === "]") {
@@ -221,10 +221,8 @@ export default function Page() {
         }
       } else if (e.key === "d") {
         setDoodleOpen(true);
-      } else if (e.key === "s") {
-        setInspectorTab("settings");
       } else if (e.key === "m") {
-        setInspectorTab("modes");
+        openGallery();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -448,11 +446,12 @@ export default function Page() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setGalleryOpen(true)}
-                    className={`mt-1 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-(--color-border-strong) bg-(--color-surface-2) px-4 text-[14px] font-semibold text-(--color-text) hover:border-(--color-accent)/60 lg:hidden ${FOCUS_RING}`}
+                    onClick={() => openGallery()}
+                    aria-keyshortcuts="M"
+                    className={`pg-key mt-1 shrink-0 gap-2 ${FOCUS_RING}`}
                   >
                     <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent-deep)" />
-                    Change
+                    Change<span className="max-sm:sr-only">&nbsp;mode</span>
                   </button>
                 </div>
 
@@ -467,55 +466,9 @@ export default function Page() {
                   </p>
                 ) : null}
 
-                {/* Desktop tabs: Settings | Modes. */}
-                <div
-                  role="tablist"
-                  aria-label="Inspector"
-                  className="mb-5 hidden gap-2 lg:flex"
-                >
-                  {(["settings", "modes"] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      role="tab"
-                      type="button"
-                      id={`inspector-tab-${tab}`}
-                      aria-selected={inspectorTab === tab}
-                      aria-controls={`inspector-panel-${tab}`}
-                      tabIndex={inspectorTab === tab ? 0 : -1}
-                      onClick={() => setInspectorTab(tab)}
-                      onKeyDown={(e) => {
-                        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                          const next = tab === "settings" ? "modes" : "settings";
-                          setInspectorTab(next);
-                          document.getElementById(`inspector-tab-${next}`)?.focus();
-                        }
-                      }}
-                      className={[
-                        "pg-option",
-                        FOCUS_RING,
-                      ].join(" ")}
-                    >
-                      {tab === "settings" ? "Settings" : "All modes"}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  id="inspector-panel-settings"
-                  role="tabpanel"
-                  aria-labelledby="inspector-tab-settings"
-                  className={inspectorTab === "settings" ? "" : "lg:hidden"}
-                >
-                  {settings}
-                </div>
-                <div
-                  id="inspector-panel-modes"
-                  role="tabpanel"
-                  aria-labelledby="inspector-tab-modes"
-                  className={inspectorTab === "modes" ? "hidden lg:block" : "hidden"}
-                >
-                  {inspectorTab === "modes" ? gallery({ columns: "grid-cols-2 xl:grid-cols-3" }) : null}
-                </div>
+                {/* The current mode's settings are always here; other
+                    modes live in the gallery sheet ("Change mode"). */}
+                {settings}
               </>
             ) : null}
           </section>
@@ -569,14 +522,16 @@ export default function Page() {
         description={activePanel ? `Tap one to show it on ${activePanel.name}.` : undefined}
         size="full"
       >
-        {galleryOpen ? gallery({ columns: "grid-cols-2 sm:grid-cols-3" }) : null}
+        {galleryOpen
+          ? gallery({ columns: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4", autoFocus: gallerySearch })
+          : null}
       </Sheet>
 
       <Sheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard shortcuts">
         <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 pb-2 text-[14px]">
           {[
             ["/", "Search modes"],
-            ["M / S", "Modes / Settings tab"],
+            ["M", "Change mode"],
             ["1 – 9", "Jump to panel"],
             ["R", "Reactions (then 1 – 7 to send one)"],
             ["D", "Doodle live on the panel"],

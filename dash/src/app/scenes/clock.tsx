@@ -14,6 +14,8 @@ import {
   type ClockScene,
   defaultClockConfig,
   DEFAULT_CLOCK_CONFIG,
+  parseTimezone,
+  viewerTimezone,
 } from "./types";
 
 import { ComposerShell } from "@/app/components/ComposerShell";
@@ -72,10 +74,7 @@ export function parseClockConfig(raw: unknown): ClockSceneConfig {
   const obj = raw as Record<string, unknown>;
   const fmt = obj.format === "H12" ? "H12" : "H24";
   const color = parseRgb(obj.color, DEFAULT_CLOCK_CONFIG.color);
-  const timezone =
-    typeof obj.timezone === "string" && obj.timezone.length > 0
-      ? obj.timezone
-      : null;
+  const timezone = parseTimezone(obj.timezone);
   return {
     format: fmt,
     show_seconds: Boolean(obj.show_seconds),
@@ -164,13 +163,11 @@ export function ClockComposer({
   );
 }
 
-const AUTO_VALUE = "__AUTO__";
-
 /**
  * Searchable IANA-timezone combobox. ~600 zones via
  * `Intl.supportedValuesOf("timeZone")` is too many for a native
- * dropdown; this filters as you type. Empty value (`__AUTO__`)
- * means "follow Pi system local time".
+ * dropdown; this filters as you type. The viewer's own zone is pinned
+ * at the top.
  */
 export function TimezoneSelect({
   value,
@@ -202,12 +199,15 @@ export function TimezoneSelect({
     return options.filter((tz) => tz.toLowerCase().includes(q)).slice(0, 50);
   }, [options, query]);
 
-  const display = value === null ? "auto · system local" : value;
+  const mine = viewerTimezone();
+  const display = value ?? mine ?? "UTC";
 
   return (
     <Combobox
-      value={value ?? AUTO_VALUE}
-      onChange={(v: string | null) => onChange(v === AUTO_VALUE || !v ? null : v)}
+      value={display}
+      onChange={(v: string | null) => {
+        if (v) onChange(v);
+      }}
       immediate
     >
       <div className="relative w-full max-w-64">
@@ -227,12 +227,14 @@ export function TimezoneSelect({
           </span>
         </ComboboxButton>
         <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-(--radius-control) border border-(--color-border-strong) bg-(--color-surface-2) py-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)]">
-          <ComboboxOption
-            value={AUTO_VALUE}
-            className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
-          >
-            auto · system local
-          </ComboboxOption>
+          {mine && query.length === 0 ? (
+            <ComboboxOption
+              value={mine}
+              className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
+            >
+              Your time zone · {mine}
+            </ComboboxOption>
+          ) : null}
           {filtered.map((tz) => (
             <ComboboxOption
               key={tz}
