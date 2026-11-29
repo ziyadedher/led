@@ -163,23 +163,10 @@ body {
 }
 
 
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background:
-    radial-gradient(
-      ellipse 70% 40% at 50% -5%,
-      color-mix(in srgb, var(--color-accent) 10%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      ellipse 50% 40% at 100% 100%,
-      color-mix(in srgb, var(--color-phosphor) 8%, transparent),
-      transparent 70%
-    );
+/* Each skin paints its own page backdrop (gradients, paper bars, glows). */
+body {
+  background-image: var(--page-bg, none);
+  background-attachment: fixed;
 }
 
 ::selection {

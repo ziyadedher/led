@@ -8,13 +8,8 @@ import { useCallback, useSyncExternalStore } from "react";
  * and applied as <html data-skin data-scheme>; layout.tsx re-applies it
  * before first paint with the same storage key.
  */
-export const SKINS = [
-  { id: "pocket", name: "Pocket Glow", blurb: "Candy pink toy remote" },
-  { id: "arcade", name: "Arcade", blurb: "Neon cabinet, magenta bezel" },
-  { id: "sherbet", name: "Sherbet", blurb: "Soft scoops of peach and mint" },
-  { id: "pixel", name: "Pixel Pea", blurb: "Chunky pixels on a pea-green LCD" },
-  { id: "sticker", name: "Sticker Book", blurb: "Bold outlines and bright primaries" },
-] as const;
+export { SKINS } from "./skins";
+import { SKINS } from "./skins";
 
 export type SkinId = (typeof SKINS)[number]["id"];
 export type Scheme = "system" | "light" | "dark";

@@ -1,20 +1,21 @@
 import type { Metadata, Viewport } from "next";
 import {
-  Baloo_2,
-  Bungee,
-  Chewy,
-  IBM_Plex_Mono,
+  Archivo_Black,
+  Fredoka,
   JetBrains_Mono,
+  Karla,
   M_PLUS_Rounded_1c,
   Mochiy_Pop_One,
   Nunito,
-  Quicksand,
-  Rubik,
-  Silkscreen,
+  Outfit,
+  Space_Mono,
+  Unbounded,
+  VT323,
 } from "next/font/google";
 import React from "react";
 
 import "@/globals.css";
+import { SKINS } from "@/utils/skins";
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -28,22 +29,22 @@ const jetbrainsMono = JetBrains_Mono({
 // download when a skin that uses them is chosen. JetBrains Mono: hex codes.
 const rounded = M_PLUS_Rounded_1c({ subsets: ["latin"], weight: ["500", "700", "800"], variable: "--font-rounded", display: "swap" });
 const pop = Mochiy_Pop_One({ subsets: ["latin"], weight: "400", variable: "--font-pop", display: "swap" });
-const bungee = Bungee({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-bungee" });
-const rubik = Rubik({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700", "800"], variable: "--font-rubik" });
-const baloo = Baloo_2({ subsets: ["latin"], display: "swap", preload: false, weight: ["600", "800"], variable: "--font-baloo" });
-const quicksand = Quicksand({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700"], variable: "--font-quicksand" });
-const silkscreen = Silkscreen({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-silkscreen" });
-const plexMono = IBM_Plex_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700"], variable: "--font-plexmono" });
-const chewy = Chewy({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-chewy" });
+const unbounded = Unbounded({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "600", "700"], variable: "--font-unbounded" });
+const outfit = Outfit({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-outfit" });
+const fredoka = Fredoka({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "600"], variable: "--font-fredoka" });
 const nunito = Nunito({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700", "800"], variable: "--font-nunito" });
+const archivoBlack = Archivo_Black({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-archivo-black" });
+const karla = Karla({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700", "800"], variable: "--font-karla" });
+const vt323 = VT323({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-vt323" });
+const spaceMono = Space_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "700"], variable: "--font-spacemono" });
 
-const FONT_VARS = [jetbrainsMono, rounded, pop, bungee, rubik, baloo, quicksand, silkscreen, plexMono, chewy, nunito]
+const FONT_VARS = [jetbrainsMono, rounded, pop, unbounded, outfit, fredoka, nunito, archivoBlack, karla, vt323, spaceMono]
   .map((f) => f.variable)
   .join(" ");
 
 // Applies the saved skin + colour scheme before first paint (no flash).
 // Mirrors utils/appearance.ts; keep the storage key in sync.
-const APPEARANCE_BOOT = `try{var a=JSON.parse(localStorage.getItem("led-appearance")||"{}"),d=document.documentElement;if(a.skin)d.dataset.skin=a.skin;if(a.scheme)d.dataset.scheme=a.scheme;}catch(e){}`;
+const APPEARANCE_BOOT = `try{var a=JSON.parse(localStorage.getItem("led-appearance")||"{}"),d=document.documentElement;if(${JSON.stringify(SKINS.map((s) => s.id))}.indexOf(a.skin)>=0)d.dataset.skin=a.skin;if(["light","dark","system"].indexOf(a.scheme)>=0)d.dataset.scheme=a.scheme;}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "ziyad's leds",

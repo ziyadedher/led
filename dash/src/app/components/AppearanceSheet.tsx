@@ -1,14 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useRef } from "react";
 
 import { SegmentedToggle } from "./SegmentedToggle";
 import { Sheet } from "./Sheet";
+import { LogoMark } from "./LogoMark";
 import { FOCUS_RING } from "./ui";
 
 import { SKINS, useAppearance, type Scheme, type SkinId } from "@/utils/appearance";
 
-const HEART = "0101011111111110111000100";
 
 /**
  * Settings: pick one of the five skins and force light/dark or follow the
@@ -63,6 +64,10 @@ export function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () 
             ))}
           </div>
         </section>
+
+        <Link href="/brand" onClick={onClose} className={`pg-key w-full ${FOCUS_RING}`}>
+          Open the brand book
+        </Link>
 
         <section aria-labelledby="scheme-heading" className="space-y-3">
           <h3 id="scheme-heading" className="text-[17px] font-extrabold text-(--color-text)">
@@ -121,16 +126,7 @@ function SkinCard({
         FOCUS_RING,
       ].join(" ")}
     >
-      <span className="grid h-16 w-16 shrink-0 place-items-center rounded-(--radius-md) bg-(--color-bezel) shadow-[0_3px_0_0_var(--color-bezel-edge)]">
-        <span className="grid grid-cols-[repeat(5,6px)] auto-rows-[6px] gap-[2px] rounded-[6px] bg-(--color-screen) p-1.5">
-          {HEART.split("").map((c, i) => (
-            <i
-              key={i}
-              className={`rounded-full ${c === "1" ? "bg-(--color-accent) shadow-[0_0_4px_var(--color-accent)]" : "bg-white/10"}`}
-            />
-          ))}
-        </span>
-      </span>
+      <LogoMark size={64} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-display text-[18px] leading-6">{name}</span>
         <span className="block text-[13px] leading-[18px] text-(--color-text-muted)">{blurb}</span>

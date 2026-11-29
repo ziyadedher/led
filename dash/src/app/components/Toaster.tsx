@@ -70,7 +70,7 @@ function ToastCard({ toast }: { toast: ReturnType<typeof useToasts>[number] }) {
         ? "text-(--color-phosphor-text)"
         : "text-(--color-sky)";
   return (
-    <div className="pg-float pointer-events-auto relative flex w-full max-w-lg animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-lg) py-2 pr-2 pl-3.5 before:absolute before:-top-[7px] before:left-7 before:h-3 before:w-3 before:rotate-45 before:rounded-tl-[3px] before:border-t-[1.5px] before:border-l-[1.5px] before:border-(--color-border) before:bg-(--color-surface)">
+    <div className="pg-float pointer-events-auto relative flex w-full max-w-lg animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-lg) py-2 pr-2 pl-3.5">
       <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone}`} />
       <p className="min-w-0 flex-1 text-[14px] text-(--color-text)">{toast.message}</p>
       {toast.action ? (

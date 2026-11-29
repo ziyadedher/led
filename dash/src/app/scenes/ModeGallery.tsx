@@ -240,6 +240,7 @@ function ModeCard({
       aria-pressed={active}
       aria-busy={pending || undefined}
       aria-label={`${meta.label}: ${meta.blurb}${active ? " (showing now)" : ""}`}
+      style={{ ["--tilt" as string]: tiltFor(meta.id) } as React.CSSProperties}
       className={[
         // No card: the thumbnail is the object, the name sits under it.
         "group relative flex h-full w-full flex-col rounded-(--radius-control) text-left",
@@ -250,7 +251,7 @@ function ModeCard({
       {/* Pocket Glow ModeTile: the thumbnail as a sticker with a thick
           cloud border; hover tilts it, the one on the panel is pink. */}
       <span
-        className={`relative block aspect-square w-full overflow-hidden rounded-(--radius-md) border-4 bg-(--color-screen) transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none can-hover:group-hover:-translate-y-0.5 can-hover:group-hover:-rotate-2 ${
+        className={`relative block aspect-square w-full overflow-hidden rounded-(--radius-md) border-4 bg-(--color-screen) transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none can-hover:group-hover:-translate-y-0.5 can-hover:group-hover:rotate-(--tilt) ${
           active
             ? "border-(--color-accent) shadow-[0_0_0_1.5px_var(--color-accent-deep),0_3px_0_0_var(--color-accent-deep)]"
             : "border-(--color-surface) shadow-[0_0_0_1.5px_var(--color-border),0_3px_0_0_var(--color-border)]"
@@ -360,4 +361,12 @@ function LiveThumb({ mode }: { mode: PanelMode }) {
     };
   }, [mode, reduced]);
   return <canvas ref={ref} aria-hidden className="absolute inset-0 m-auto block" />;
+}
+
+/** Each sticker leans its own way on hover (stable per mode, ±1–3.5°). */
+const TILTS = ["-3deg", "2deg", "-1.5deg", "3.5deg", "-2.5deg", "1deg", "-3.5deg", "2.5deg", "-1deg", "3deg"];
+function tiltFor(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return TILTS[Math.abs(h) % TILTS.length];
 }

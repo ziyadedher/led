@@ -4,6 +4,7 @@ import { Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { useMemo } from "react";
 
 import { LiveDot } from "./LiveDot";
+import { LogoMark } from "./LogoMark";
 import { FOCUS_RING } from "./ui";
 
 import { panels, type RealtimeStatus } from "@/utils/actions";
@@ -33,7 +34,7 @@ export function AppHeader({
       <div className="flex h-14 items-center gap-3 px-4 lg:px-6">
         {/* Wordmark: a 5×5 pixel heart lit in bubblegum, then the name. */}
         <h1 className="flex min-w-0 items-center gap-2.5">
-          <PixelHeart />
+          <LogoMark size={34} />
           <span className="truncate font-display text-[20px] leading-6 text-(--color-text)">
             ziyad&apos;s leds
           </span>
@@ -82,21 +83,3 @@ export function AppHeader({
   );
 }
 
-const HEART = "0101011111111110111000100";
-
-/** The logo: a tiny LED panel showing a heart. */
-function PixelHeart() {
-  return (
-    <span
-      aria-hidden
-      className="grid shrink-0 grid-cols-[repeat(5,4px)] auto-rows-[4px] gap-[1.5px] rounded-[8px] bg-(--color-screen) p-1 shadow-[0_2px_0_0_var(--color-bezel-edge)]"
-    >
-      {HEART.split("").map((c, i) => (
-        <i
-          key={i}
-          className={`rounded-full ${c === "1" ? "bg-(--color-accent) shadow-[0_0_4px_var(--color-accent)]" : "bg-white/10"}`}
-        />
-      ))}
-    </span>
-  );
-}
