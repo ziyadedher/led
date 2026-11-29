@@ -163,8 +163,11 @@ body {
 }
 
 
-/* Faces loaded from the Google Fonts stylesheet in layout.tsx. */
+/* Bundled (Fontsource) and runtime (Google Fonts) faces; see layout.tsx. */
 :root {
+  --font-doto: "Doto Variable";
+  --font-schibsted: "Schibsted Grotesk Variable";
+  --font-jetbrains: "JetBrains Mono Variable";
   --font-rounded: "M PLUS Rounded 1c";
   --font-pop: "Mochiy Pop One";
   --font-unbounded: "Unbounded";
