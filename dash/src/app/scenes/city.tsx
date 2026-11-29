@@ -93,7 +93,6 @@ export function CityComposer({ panelId, config }: { panelId: string; config: Cit
         </div>
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <CheckRow
         label="traffic"

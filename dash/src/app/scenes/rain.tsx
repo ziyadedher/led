@@ -62,7 +62,6 @@ export function RainComposer({
         ariaLabel="Stream density"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -79,7 +78,6 @@ export function RainComposer({
         ariaLabel="Fall speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Tail length */}
       <Fader
@@ -94,7 +92,6 @@ export function RainComposer({
         ariaLabel="Tail length"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Stream color */}
       <SolidColorPicker

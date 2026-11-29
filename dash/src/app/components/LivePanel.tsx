@@ -231,16 +231,6 @@ export function LivePanel({
         </button>
       </form>
 
-      {targetOffline ? (
-        <p className="text-[12.5px] text-(--color-amber-text)">
-          {panel.name} is offline, and reactions only play on panels that are on right now.
-        </p>
-      ) : sheet ? (
-        <p className="text-[12.5px] text-(--color-text-faint)">
-          Reactions play for a few seconds over whatever is showing, then get out of the way.
-          Nothing is saved.
-        </p>
-      ) : null}
     </div>
   );
 }

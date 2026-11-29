@@ -83,12 +83,6 @@ export function ModeStrip({
               </li>
             );
           })}
-          {/* Keep the row's rhythm before there are four recents. */}
-          {Array.from({ length: Math.max(0, 4 - shown.length) }, (_, i) => (
-            <li key={`empty-${i}`} aria-hidden>
-              <span className="block aspect-square w-full rounded-(--radius-sm) border-(length:--pg-bw) border-dashed border-(--color-border)" />
-            </li>
-          ))}
         </ul>
       </div>
       <button

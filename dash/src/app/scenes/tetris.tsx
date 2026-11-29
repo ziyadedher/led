@@ -125,9 +125,6 @@ export function TetrisComposer({ panelId, config }: { panelId: string; config: T
         <SolidColorPicker value={draft.color} onChange={(color) => update({ ...draft, color })} />
       ) : null}
 
-      <p className="text-[12.5px] text-(--color-text-faint)">
-        Changed digits rebuild every minute; the whole board clears on the hour.
-      </p>
     </ComposerShell>
   );
 }

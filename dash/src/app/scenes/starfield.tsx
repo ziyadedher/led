@@ -72,7 +72,6 @@ export function StarfieldComposer({
         ariaLabel="Warp speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       <Fader
         label="density"
@@ -86,7 +85,6 @@ export function StarfieldComposer({
         ariaLabel="Star density"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       <CheckRow
         label="thermal tint"
@@ -102,17 +100,8 @@ export function StarfieldComposer({
         onChange={(twinkle) => update({ ...draft, twinkle })}
       />
 
-      <div className="border-t border-(--color-hairline)" />
-
-      {/* Star color — thermal tint overrides it, so (mirroring the
-       * clock's meridiem row) the picker only renders when it would
-       * actually take effect. A faint note keeps the section from
-       * reading as missing. */}
-      {draft.thermal ? (
-        <p className="text-[12.5px] text-(--color-text-faint)">
-          star color follows speed while thermal tint is on
-        </p>
-      ) : (
+      {/* Thermal tint overrides the star colour; only show the picker when it applies. */}
+      {draft.thermal ? null : (
         <SolidColorPicker
           value={draft.color}
           onChange={(color) => update({ ...draft, color })}

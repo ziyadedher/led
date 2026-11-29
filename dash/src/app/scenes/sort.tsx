@@ -79,31 +79,14 @@ export function SortComposer({ panelId, config }: { panelId: string; config: Sor
           role="radiogroup"
           aria-label="Sorting algorithm"
           onKeyDown={algoRadio.onKeyDown}
-          className="grid grid-cols-3 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-4"
+          className="flex flex-wrap gap-1.5"
         >
-          {SORT_ALGORITHMS.map((a, i) => {
-            const active = a === draft.algorithm;
-            return (
-              <button
-                key={a}
-                {...algoRadio.itemProps(a, i)}
-                className={[
-                  "min-h-10 truncate px-2 py-2 text-center text-[13px] transition-colors first-letter:uppercase coarse:min-h-11",
-                  FOCUS_RING,
-                  "focus-visible:ring-inset",
-                  active
-                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
-                    : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
-                ].join(" ")}
-              >
-                {ALGORITHM_LABELS[a]}
-              </button>
-            );
-          })}
+          {SORT_ALGORITHMS.map((a, i) => (
+            <button key={a} {...algoRadio.itemProps(a, i)} className={`pg-option ${FOCUS_RING}`}>
+              {sentence(ALGORITHM_LABELS[a])}
+            </button>
+          ))}
         </div>
-        <p className="mt-2 text-[12px] text-(--color-text-faint)">
-          Picking one restarts the show.
-        </p>
       </div>
 
       <ControlRow label="style">
@@ -124,7 +107,6 @@ export function SortComposer({ panelId, config }: { panelId: string; config: Sor
         />
       </ControlRow>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <Fader
         label="speed"
@@ -149,3 +131,5 @@ export function SortComposer({ panelId, config }: { panelId: string; config: Sor
     </ComposerShell>
   );
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -294,7 +294,6 @@ export function PaintComposer({
         </div>
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <SolidColorPicker value={color} onChange={changeColor} />
     </ComposerShell>

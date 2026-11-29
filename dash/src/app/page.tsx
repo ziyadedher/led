@@ -451,11 +451,6 @@ export default function Page() {
                   <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
                 </div>
 
-                {offline ? (
-                  <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber-text)">
-                    {activePanel.name} is offline. Changes are saved and apply when it reconnects.
-                  </p>
-                ) : null}
 
                 {settings}
               </>

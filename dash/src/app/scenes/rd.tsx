@@ -88,25 +88,20 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
         <MicroLabel as="div" className="mb-2">
           regime
         </MicroLabel>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {REGIMES.map((r) => {
             const active =
               Math.abs(draft.feed - r.feed) < EPS &&
               Math.abs(draft.kill - r.kill) < EPS;
             return (
               <button
-                key={r.label}
+                key={sentence(r.label)}
                 type="button"
+                aria-pressed={active}
                 onClick={() => update({ ...draft, feed: r.feed, kill: r.kill })}
-                className={[
-                  "border px-2.5 py-1.5 text-[12.5px] transition-colors",
-                  FOCUS_RING,
-                  active
-                    ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent-deep)"
-                    : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)",
-                ].join(" ")}
+                className={`pg-option ${FOCUS_RING}`}
               >
-                {r.label}
+                {sentence(r.label)}
               </button>
             );
           })}
@@ -120,7 +115,6 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
         onChange={(drift) => update({ ...draft, drift })}
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Integration rate */}
       <Fader
@@ -135,7 +129,6 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
         ariaLabel="Sim speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Pattern color */}
       <SolidColorPicker
@@ -145,3 +138,5 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
     </ComposerShell>
   );
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

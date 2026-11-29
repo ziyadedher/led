@@ -98,7 +98,6 @@ export function AquariumComposer({
         ariaLabel="Swim speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       <CheckRow
         label="follow daylight"

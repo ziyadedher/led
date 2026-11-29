@@ -92,7 +92,6 @@ export function WarpComposer({
         />
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -109,7 +108,6 @@ export function WarpComposer({
         ariaLabel="Warp speed"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Scale */}
       <Fader

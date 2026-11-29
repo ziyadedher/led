@@ -48,45 +48,20 @@ export function TestComposer({
 
   return (
     <ComposerShell title="test" status="diagnostic patterns" ariaLabel="Test pattern configuration">
-      <p className="text-[12.5px] text-(--color-text-faint)">
-        static patterns for diagnosing dead pixels, geometry,
-        PWM linearity, moiré.
-      </p>
       <div
         role="radiogroup"
         aria-label="Test pattern"
         onKeyDown={patternRadio.onKeyDown}
-        className="space-y-1"
+        className="flex flex-wrap gap-1.5"
       >
-        {PATTERNS.map((p, i) => {
-          const active = p.id === draft.pattern;
-          return (
-            <button
-              key={p.id}
-              {...patternRadio.itemProps(p.id, i)}
-              className={[
-                "flex w-full items-baseline justify-between gap-3 border px-3 py-2 text-left transition",
-                FOCUS_RING,
-                active
-                  ? "border-(--color-accent) bg-(--color-accent)/10"
-                  : "border-(--color-border) hover:border-(--color-border-strong) hover:bg-(--color-surface-2)",
-              ].join(" ")}
-            >
-              <span
-                className={[
-                  "font-mono text-[11px]",
-                  active ? "text-(--color-accent-deep)" : "text-(--color-text)",
-                ].join(" ")}
-              >
-                {p.label}
-              </span>
-              <span className="text-[12.5px] text-(--color-text-faint)">
-                {p.blurb}
-              </span>
-            </button>
-          );
-        })}
+        {PATTERNS.map((pt, i) => (
+          <button key={pt.id} {...patternRadio.itemProps(pt.id, i)} title={pt.blurb} className={`pg-option ${FOCUS_RING}`}>
+            {sentence(pt.label)}
+          </button>
+        ))}
       </div>
     </ComposerShell>
   );
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -88,7 +88,6 @@ export function SkyComposer({ panelId, config }: { panelId: string; config: SkyS
         />
       </ControlRow>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <ControlRow label="observer">
         <div className="flex items-center gap-3">
@@ -108,11 +107,7 @@ export function SkyComposer({ panelId, config }: { panelId: string; config: SkyS
           />
         </div>
       </ControlRow>
-      <p className="text-[12.5px] text-(--color-text-faint)">
-        set your coordinates — everything is computed locally, no network
-      </p>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <SolidColorPicker
         value={draft.color}

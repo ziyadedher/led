@@ -8,7 +8,6 @@
 export function ComposerShell({
   title,
   heading,
-  status,
   ariaLabel,
   padded = true,
   children,
@@ -17,7 +16,7 @@ export function ComposerShell({
   title: string;
   /** Visible header text; defaults to "Settings". */
   heading?: string;
-  /** Right-aligned status text (announced politely). */
+  /** Unused: kept so callers compile; status lines were noise. */
   status?: string;
   ariaLabel?: string;
   /** Set false when the body needs to manage its own padding. */
@@ -30,13 +29,8 @@ export function ComposerShell({
   return (
     <section className="relative" aria-label={ariaLabel ?? title}>
       {heading ? (
-        <header className="mb-3 flex items-baseline justify-between gap-3">
+        <header className="mb-3">
           <h3 className="text-[17px] font-extrabold text-(--color-text)">{heading}</h3>
-          {status ? (
-            <span role="status" className="min-w-0 truncate text-[13px] text-(--color-text-faint)">
-              {status}
-            </span>
-          ) : null}
         </header>
       ) : null}
 

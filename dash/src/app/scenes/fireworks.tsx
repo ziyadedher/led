@@ -75,7 +75,6 @@ export function FireworksComposer({
         />
       </ControlRow>
 
-      <div className="border-t border-(--color-hairline)" />
 
       <Fader
         label="density"

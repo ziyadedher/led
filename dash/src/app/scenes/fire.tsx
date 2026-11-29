@@ -91,7 +91,6 @@ export function FireComposer({
         />
       </div>
 
-      <div className="border-t border-(--color-hairline)" />
 
       {/* Flame dynamics */}
       <Fader
@@ -120,7 +119,6 @@ export function FireComposer({
         ariaLabel="Wind"
       />
 
-      <div className="border-t border-(--color-hairline)" />
 
       <CheckRow
         label="embers"
