@@ -1,14 +1,19 @@
 //! Scene renderers, one module per [`crate::Mode`] variant.
 
+pub mod aquarium;
 pub mod boot;
+pub mod city;
 pub mod clock;
 pub mod fire;
+pub mod fireworks;
 pub mod fluid;
 pub mod fx;
 pub mod gif;
 pub mod image;
+pub mod kit;
 pub mod lava;
 pub mod life;
+pub mod maze;
 pub mod physarum;
 pub mod plasma;
 pub mod pong;
@@ -18,8 +23,10 @@ pub mod sand;
 pub mod setup;
 pub mod shapes;
 pub mod sky;
+pub mod sort;
 pub mod starfield;
 pub mod swarm;
 pub mod test;
+pub mod tetris;
 pub mod text;
 pub mod warp;

@@ -23,9 +23,11 @@ pub mod frames;
 pub mod sims;
 
 pub use frames::{
-    boot, clock, fire, fluid, fx, gif, image, lava, life, physarum, plasma, pong, rain, rd, sand,
-    setup, shapes, sky, starfield, swarm, test, text, warp,
+    aquarium, boot, city, clock, fire, fireworks, fluid, fx, gif, image, lava, life, maze, physarum,
+    plasma, pong, rain, rd, sand, setup, shapes, sky, sort, starfield, swarm, test, tetris, text,
+    warp,
 };
+pub use frames::kit::LocalTime;
 pub use sims::SimHost;
 pub use frames::text::{
     MarqueeOptions, RainbowOptions, Rgb, TextEntry, TextEntryColor, TextEntryOptions,
@@ -98,6 +100,10 @@ pub enum Mode {
     Fx(fx::FxScene),
     Sky(sky::SkyScene),
     Pong(pong::PongScene),
+    Tetris(tetris::TetrisScene),
+    Fireworks(fireworks::FireworksScene),
+    Aquarium(aquarium::AquariumScene),
+    City(city::CityScene),
     // Stateful sims — the payload is just config; per-frame state
     // lives in the caller's SimHost (see `sims`).
     Physarum(physarum::PhysarumConfig),
@@ -105,6 +111,8 @@ pub enum Mode {
     Fluid(fluid::FluidConfig),
     Sand(sand::SandConfig),
     Swarm(swarm::SwarmConfig),
+    Maze(maze::MazeConfig),
+    Sort(sort::SortConfig),
     Boot(boot::BootScene),
     Setup(setup::SetupScene),
 }
@@ -193,11 +201,17 @@ where
         Mode::Fx(f) => fx::render(f, step, canvas)?,
         Mode::Sky(s) => sky::render(s, step, canvas)?,
         Mode::Pong(p) => pong::render(p, step, canvas)?,
+        Mode::Tetris(t) => tetris::render(t, step, canvas)?,
+        Mode::Fireworks(f) => fireworks::render(f, step, canvas)?,
+        Mode::Aquarium(a) => aquarium::render(a, step, canvas)?,
+        Mode::City(c) => city::render(c, step, canvas)?,
         Mode::Physarum(c) => physarum::render(sims.physarum(c, step), c, canvas)?,
         Mode::Rd(c) => rd::render(sims.rd(c, step), c, canvas)?,
         Mode::Fluid(c) => fluid::render(sims.fluid(c, step), c, canvas)?,
         Mode::Sand(c) => sand::render(sims.sand(c, step), c, canvas)?,
         Mode::Swarm(c) => swarm::render(sims.swarm(c, step), c, canvas)?,
+        Mode::Maze(c) => maze::render(sims.maze(c, step), c, canvas)?,
+        Mode::Sort(c) => sort::render(sims.sort(c, step), c, canvas)?,
         Mode::Boot(b) => boot::render(b, step, canvas)?,
         Mode::Setup(s) => setup::render(s, step, canvas)?,
     }
