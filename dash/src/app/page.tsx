@@ -3,7 +3,7 @@
 import {
   ArrowsPointingInIcon,
   ArrowsPointingOutIcon,
-  Squares2X2Icon,
+  ChevronUpDownIcon,
 } from "@heroicons/react/20/solid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -437,22 +437,26 @@ export default function Page() {
           >
             {activePanel ? (
               <>
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
-                      {meta.label}
-                    </h2>
-                    <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openGallery()}
-                    aria-keyshortcuts="M"
-                    className={`pg-key mt-1 shrink-0 gap-2 ${FOCUS_RING}`}
-                  >
-                    <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent-deep)" />
-                    Change<span className="max-sm:sr-only">&nbsp;mode</span>
-                  </button>
+                {/* The mode's name is the switcher: tap it to pick another. */}
+                <div className="mb-4">
+                  <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
+                    <button
+                      type="button"
+                      onClick={() => openGallery()}
+                      aria-keyshortcuts="M"
+                      aria-haspopup="dialog"
+                      title="Change mode (M)"
+                      className={`group -mx-1.5 inline-flex max-w-full items-center gap-1.5 rounded-(--radius-sm) px-1.5 text-left ${FOCUS_RING}`}
+                    >
+                      <span className="min-w-0 truncate">{meta.label}</span>
+                      <ChevronUpDownIcon
+                        aria-hidden
+                        className="h-6 w-6 shrink-0 text-(--color-text-faint) transition-colors group-hover:text-(--color-accent-deep)"
+                      />
+                      <span className="sr-only">, change mode</span>
+                    </button>
+                  </h2>
+                  <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
                 </div>
 
                 {offline ? (

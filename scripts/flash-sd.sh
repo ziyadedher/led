@@ -13,6 +13,9 @@
 #   ARCH                — target arch for cross build
 #                         (default arm-unknown-linux-gnueabihf, Pi Zero W)
 #   WIFI_COUNTRY        — cfg80211 regdomain (default US)
+#   TIMEZONE            — panel's IANA zone (default America/Los_Angeles).
+#                         Pi OS ships Europe/London; clock modes without a
+#                         zone of their own (pong, sky) use this.
 #   OTEL_ENDPOINT       — OTel collector
 #   OTEL_AUTHORIZATION  — OTel auth header (from secrets/fleet.sops.json)
 #   COLOR_ORDER         — LED channel order on this Pi's panel hardware:
@@ -111,6 +114,12 @@ chmod 600 "$env_tmp"
 } > "$env_tmp"
 sudo install -D -m 0600 "$env_tmp" "$root_mnt/etc/led/init.env"
 rm -f "$env_tmp"
+
+# Timezone (what `timedatectl set-timezone` does, baked at flash time).
+TIMEZONE="${TIMEZONE:-America/Los_Angeles}"
+[ -e "$root_mnt/usr/share/zoneinfo/$TIMEZONE" ] || { echo "ERROR: unknown TIMEZONE $TIMEZONE" >&2; exit 1; }
+sudo ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$root_mnt/etc/localtime"
+echo "$TIMEZONE" | sudo tee "$root_mnt/etc/timezone" > /dev/null
 
 # Hostname.
 echo "$HOST" | sudo tee "$root_mnt/etc/hostname" > /dev/null
