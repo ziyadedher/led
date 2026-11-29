@@ -1,14 +1,39 @@
 /**
- * Scene registry. One entry per renderable mode; each entry owns
- * its parse helper, its composer component, and the function that
- * builds the WASM-bound `Mode` payload (the per-tick render input)
- * from saved config + ephemeral inputs (typed message, current
- * time, life lattice).
+ * Scene registry. One entry per renderable mode; each entry owns its
+ * parse helper, its settings composer, and the function that builds
+ * the WASM-bound `Mode` payload (the per-tick render input) from saved
+ * config + ephemeral inputs (typed message, current time, life cells).
+ * page.tsx looks up `SCENES[panel.mode]`; the mode gallery, the live
+ * preview and the gallery thumbnails are all driven from here and
+ * from `MODES` in types.ts, so there is nothing else to wire up in the
+ * UI.
  *
- * Page.tsx looks up `SCENES[panel.mode]` and uses its members
- * directly — adding a new scene means: write a module under
- * src/app/scenes/, add it to PanelMode in actions.ts, add a MODES
- * entry in types.ts, and register it here.
+ * ── Adding a scene (dash side) ──────────────────────────────────────
+ *  1. types.ts: add the config type + `DEFAULT_X_CONFIG` /
+ *     `defaultXConfig()` mirroring the Rust struct, add `{ X: ... }`
+ *     to the `Mode` union (key = the Rust `Mode` variant name).
+ *  2. actions.ts: add the id to the `PanelMode` union.
+ *  3. scenes/x.tsx: export `parseXConfig(raw: unknown)` (must return
+ *     defaults for `undefined`, used for the gallery thumbnail) and
+ *     `XComposer({ panelId, config })`. Build the form from the shared
+ *     primitives (ComposerShell, ControlRow, Fader, SegmentedToggle,
+ *     CheckRow, SolidColorPicker) and persist with `useComposerConfig`.
+ *  4. Register it below with `scene(parseXConfig, build, XComposer)`.
+ *  5. types.ts MODES: add `{ id, label, blurb, category, keywords }`.
+ *     That alone puts it in the gallery (with an auto-rendered
+ *     thumbnail) and the inspector.
+ *  6. Only if it never moves once drawn, add its wire key to
+ *     STATIC_WIRE in components/MatrixPreview.tsx (default: animated).
+ *  7. Bump the poster cache VERSION in utils/matrix/posters.ts if you
+ *     change an existing scene's default look.
+ *  8. Time-of-day scenes (buildFrame samples the clock): add the id to
+ *     TIME_MODES in utils/matrix/timeModes.ts. If the scene reads
+ *     millisecond `now`, also handle it in wasm-sim's setLocalTime
+ *     and in `localTimeZone` in utils/matrix/timeModes.ts.
+ *  9. Optional: a no-WASM approximation in utils/matrix/fallback.ts
+ *     (otherwise the preview shows a labelled placeholder there).
+ * Outside the dash: display-core + driver arms, the MCP route's
+ * set_mode enum/schema, and a `wasm-pack build` of dash/wasm-sim.
  */
 
 import {
@@ -36,7 +61,19 @@ import { parseStarfieldConfig, StarfieldComposer } from "./starfield";
 import { parseSwarmConfig, SwarmComposer } from "./swarm";
 import { parseTestConfig, TestComposer } from "./test";
 import { parseWarpConfig, WarpComposer } from "./warp";
+import { aquariumSceneFromConfig, AquariumComposer, parseAquariumConfig } from "./aquarium";
+import { citySceneFromConfig, CityComposer, parseCityConfig } from "./city";
+import { FireworksComposer, parseFireworksConfig } from "./fireworks";
+import { MazeComposer, parseMazeConfig } from "./maze";
+import { parseSortConfig, SortComposer } from "./sort";
+import { parseTetrisConfig, TetrisComposer, tetrisSceneFromConfig } from "./tetris";
 import type {
+  AquariumSceneConfig,
+  CitySceneConfig,
+  FireworksSceneConfig,
+  MazeSceneConfig,
+  SortSceneConfig,
+  TetrisSceneConfig,
   ClockSceneConfig,
   FireSceneConfig,
   GifSceneConfig,
@@ -293,6 +330,45 @@ export const SCENES: Record<PanelMode, SceneRegistration> = {
     parseSwarmConfig,
     (config) => ({ Swarm: config }),
     SwarmComposer,
+  ),
+
+  // Third wave. Tetris/aquarium/city are time-injected (local time in
+  // the configured zone; the preview re-injects it every frame via
+  // setLocalTime). Fireworks is stateless; maze/sort are SimHost sims.
+  tetris: scene<TetrisSceneConfig>(
+    parseTetrisConfig,
+    (config) => ({ Tetris: tetrisSceneFromConfig(config) }),
+    TetrisComposer,
+  ),
+
+  fireworks: scene<FireworksSceneConfig>(
+    parseFireworksConfig,
+    (config) => ({ Fireworks: config }),
+    FireworksComposer,
+  ),
+
+  aquarium: scene<AquariumSceneConfig>(
+    parseAquariumConfig,
+    (config) => ({ Aquarium: aquariumSceneFromConfig(config) }),
+    AquariumComposer,
+  ),
+
+  city: scene<CitySceneConfig>(
+    parseCityConfig,
+    (config) => ({ City: citySceneFromConfig(config) }),
+    CityComposer,
+  ),
+
+  maze: scene<MazeSceneConfig>(
+    parseMazeConfig,
+    (config) => ({ Maze: config }),
+    MazeComposer,
+  ),
+
+  sort: scene<SortSceneConfig>(
+    parseSortConfig,
+    (config) => ({ Sort: config }),
+    SortComposer,
   ),
 
   test: scene<TestSceneConfig>(

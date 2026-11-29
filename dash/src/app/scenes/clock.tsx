@@ -172,7 +172,7 @@ const AUTO_VALUE = "__AUTO__";
  * dropdown; this filters as you type. Empty value (`__AUTO__`)
  * means "follow Pi system local time".
  */
-function TimezoneSelect({
+export function TimezoneSelect({
   value,
   onChange,
 }: {
@@ -210,26 +210,26 @@ function TimezoneSelect({
       onChange={(v: string | null) => onChange(v === AUTO_VALUE || !v ? null : v)}
       immediate
     >
-      <div className="relative w-56">
+      <div className="relative w-full max-w-64">
         <ComboboxInput
           aria-label="Timezone"
           displayValue={() => display}
           onChange={(e) => setQuery(e.target.value)}
-          className="w-full border border-(--color-border) bg-(--color-surface-2) px-2 py-1 pr-6 font-mono text-[10px] text-(--color-text) focus:border-(--color-accent) focus:outline-none"
+          className="h-10 w-full rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 pr-8 font-mono text-[16px] sm:text-[14px] coarse:h-11 text-(--color-text) focus:border-(--color-accent) focus:outline-none"
           spellCheck={false}
         />
         <ComboboxButton
           aria-label="Toggle timezone list"
-          className="absolute inset-y-0 right-0 flex items-center px-1.5 text-(--color-text-faint) hover:text-(--color-text)"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-(--color-text-faint) hover:text-(--color-text)"
         >
-          <span aria-hidden className="font-pixel text-[10px]">
+          <span aria-hidden className="text-[14px]">
             ▾
           </span>
         </ComboboxButton>
-        <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto border border-(--color-border-strong) bg-(--color-bg) py-1 shadow-lg">
+        <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-(--radius-control) border border-(--color-border-strong) bg-(--color-surface-2) py-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)]">
           <ComboboxOption
             value={AUTO_VALUE}
-            className="cursor-pointer px-2 py-1 font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent)"
+            className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
           >
             auto · system local
           </ComboboxOption>
@@ -237,13 +237,13 @@ function TimezoneSelect({
             <ComboboxOption
               key={tz}
               value={tz}
-              className="cursor-pointer px-2 py-1 font-mono text-[10px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent) data-[selected]:text-(--color-accent)"
+              className="cursor-pointer px-3 py-2 font-mono text-[12px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep) data-[selected]:text-(--color-accent-deep)"
             >
               {tz}
             </ComboboxOption>
           ))}
           {filtered.length === 0 ? (
-            <div className="px-2 py-1 font-mono text-[10px] text-(--color-text-faint)">
+            <div className="px-2 py-1 font-mono text-[12px] text-(--color-text-faint)">
               no match
             </div>
           ) : null}

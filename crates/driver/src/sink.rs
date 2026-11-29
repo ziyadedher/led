@@ -33,6 +33,12 @@ pub struct PixelBuffer {
     width: u32,
     height: u32,
     pixels: Vec<Rgb888>,
+    /// Bumped by the render loop each time it repaints the buffer.
+    /// Sinks compare it against what they last uploaded/encoded to
+    /// skip redundant work when the loop re-presents an unchanged
+    /// frame (it runs faster than the 60/s scene clock, and static
+    /// modes don't change at all).
+    generation: u64,
 }
 
 impl PixelBuffer {
@@ -42,7 +48,20 @@ impl PixelBuffer {
             width,
             height,
             pixels: vec![Rgb888::BLACK; (width * height) as usize],
+            generation: 0,
         }
+    }
+
+    /// Content generation; see the field docs.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Record that the pixels were repainted. Call after every render
+    /// into the buffer, before presenting it.
+    pub fn mark_repainted(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
     }
 
     #[must_use]
@@ -82,6 +101,41 @@ impl DrawTarget for PixelBuffer {
         Ok(())
     }
 
+    /// Row-major copy for areas wholly inside the buffer (full-frame
+    /// fills, the flash overlay) instead of a bounds check per pixel;
+    /// anything clipped takes the generic per-pixel path.
+    #[allow(clippy::cast_sign_loss)]
+    fn fill_contiguous<I>(
+        &mut self,
+        area: &embedded_graphics::primitives::Rectangle,
+        colors: I,
+    ) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Self::Color>,
+    {
+        if area.intersection(&self.bounding_box()) != *area {
+            return self.draw_iter(
+                area.points()
+                    .zip(colors)
+                    .map(|(point, color)| Pixel(point, color)),
+            );
+        }
+        let (x0, y0) = (area.top_left.x as usize, area.top_left.y as usize);
+        let (w, h) = (area.size.width as usize, area.size.height as usize);
+        let stride = self.width as usize;
+        let mut colors = colors.into_iter();
+        for row in 0..h {
+            let start = (y0 + row) * stride + x0;
+            for px in &mut self.pixels[start..start + w] {
+                match colors.next() {
+                    Some(c) => *px = c,
+                    None => return Ok(()),
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
         self.pixels.fill(color);
         Ok(())
@@ -99,6 +153,10 @@ impl OriginDimensions for PixelBuffer {
 pub trait MatrixSink: Send {
     fn dimensions(&self) -> (u32, u32);
     fn present(&mut self, buffer: &PixelBuffer) -> anyhow::Result<()>;
+    /// Panel refresh rate as measured by the backend, if it tracks one.
+    fn framerate(&self) -> Option<usize> {
+        None
+    }
 }
 
 #[cfg(feature = "rpi")]
@@ -107,11 +165,16 @@ mod rpi {
     use anyhow::Context;
     use embedded_graphics::prelude::RgbColor;
     use rpi_led_panel::{Canvas, RGBMatrix, RGBMatrixConfig};
-    use tokio::task::block_in_place;
 
     pub struct RpiMatrixSink {
         matrix: RGBMatrix,
         canvas: Option<Box<Canvas>>,
+        /// `PixelBuffer::generation` whose pixels the canvas we hold
+        /// already contains (`None` = unknown / blank).
+        held_generation: Option<u64>,
+        /// Same, for the canvas currently owned by the refresh thread
+        /// — it comes back to us on the next swap.
+        shown_generation: Option<u64>,
     }
 
     impl RpiMatrixSink {
@@ -121,6 +184,8 @@ mod rpi {
             Ok(Self {
                 matrix,
                 canvas: Some(canvas),
+                held_generation: None,
+                shown_generation: None,
             })
         }
     }
@@ -136,17 +201,39 @@ mod rpi {
                 .canvas
                 .take()
                 .expect("canvas absent between frames");
-            let w = buffer.width();
-            let h = buffer.height();
-            for y in 0..h {
-                for x in 0..w {
-                    let p = buffer.pixel(x, y);
-                    canvas.set_pixel(x as usize, y as usize, p.r(), p.g(), p.b());
+            // rpi-led-panel double-buffers: the canvas handed back by
+            // `update_on_vsync` is the one shown before, still holding
+            // its pixels. When it already holds this buffer generation
+            // (the loop re-presenting an unchanged frame) skip the 4096
+            // `set_pixel` calls — each a designator lookup, a CIE LUT
+            // lookup and a read-modify-write across every bit plane of
+            // a ~90 KB buffer that doesn't fit the Zero W's L1.
+            //
+            // `update_on_vsync` itself must still run every iteration:
+            // the refresh thread only scans the panel out after a swap,
+            // so not presenting would leave the panel dark.
+            let generation = buffer.generation();
+            if self.held_generation != Some(generation) {
+                let w = buffer.width();
+                let h = buffer.height();
+                for y in 0..h {
+                    for x in 0..w {
+                        let p = buffer.pixel(x, y);
+                        canvas.set_pixel(x as usize, y as usize, p.r(), p.g(), p.b());
+                    }
                 }
             }
-            let next = block_in_place(|| self.matrix.update_on_vsync(canvas));
+            // The render loop runs on its own OS thread, so blocking
+            // here doesn't starve the async tasks.
+            let next = self.matrix.update_on_vsync(canvas);
             self.canvas = Some(next);
+            self.held_generation = self.shown_generation;
+            self.shown_generation = Some(generation);
             Ok(())
+        }
+
+        fn framerate(&self) -> Option<usize> {
+            Some(self.matrix.get_framerate())
         }
     }
 }
@@ -175,6 +262,8 @@ pub struct TerminalMatrixSink {
     target_period: Duration,
     last_present: Instant,
     initialized: bool,
+    /// Generation of the last frame written, to skip unchanged repaints.
+    last_generation: Option<u64>,
     out: io::BufWriter<io::Stdout>,
 }
 
@@ -186,6 +275,7 @@ impl TerminalMatrixSink {
             target_period: Duration::from_secs_f32(1.0 / target_fps.max(1.0)),
             last_present: Instant::now() - Duration::from_secs(1),
             initialized: false,
+            last_generation: None,
             out: io::BufWriter::new(io::stdout()),
         }
     }
@@ -211,6 +301,10 @@ impl MatrixSink for TerminalMatrixSink {
             std::thread::sleep(self.target_period - elapsed);
         }
         self.last_present = Instant::now();
+        if self.initialized && self.last_generation == Some(buffer.generation()) {
+            return Ok(());
+        }
+        self.last_generation = Some(buffer.generation());
 
         // ~64 cols * 32 rows * ~30 bytes/cell escapes is ~60KB; one
         // string + one write keeps the terminal flicker-free.
@@ -255,5 +349,46 @@ impl MatrixSink for TerminalMatrixSink {
         self.out.write_all(s.as_bytes())?;
         self.out.flush()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use embedded_graphics::primitives::Rectangle;
+
+    /// Fill via the fast path and via plain per-pixel `draw_iter`.
+    #[allow(clippy::cast_possible_truncation)]
+    fn both(area: Rectangle) -> (PixelBuffer, PixelBuffer) {
+        let colors = |n: u32| (0..n).map(|i| Rgb888::new(i as u8, (i * 3) as u8, (i * 7) as u8));
+        let n = area.size.width * area.size.height;
+        let mut fast = PixelBuffer::new(16, 8);
+        fast.fill_contiguous(&area, colors(n)).unwrap();
+        let mut slow = PixelBuffer::new(16, 8);
+        slow.draw_iter(area.points().zip(colors(n)).map(|(p, c)| Pixel(p, c)))
+            .unwrap();
+        (fast, slow)
+    }
+
+    #[test]
+    fn fill_contiguous_matches_per_pixel_drawing() {
+        for area in [
+            Rectangle::new(Point::zero(), Size::new(16, 8)),
+            Rectangle::new(Point::new(3, 2), Size::new(5, 4)),
+            // Clipped on every side.
+            Rectangle::new(Point::new(-2, -3), Size::new(30, 20)),
+            Rectangle::new(Point::new(14, 6), Size::new(4, 4)),
+        ] {
+            let (fast, slow) = both(area);
+            assert!(fast.pixels == slow.pixels, "mismatch for {area:?}");
+        }
+    }
+
+    #[test]
+    fn repaint_bumps_generation() {
+        let mut b = PixelBuffer::new(2, 2);
+        let g = b.generation();
+        b.mark_repainted();
+        assert_ne!(b.generation(), g);
     }
 }

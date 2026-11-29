@@ -11,6 +11,7 @@ use tokio::task::JoinSet;
 use led_driver::{
     config,
     display::drive,
+    live,
     sink::{MatrixSink, TerminalMatrixSink},
     state::{self, State},
     telemetry,
@@ -80,14 +81,23 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     tracing::info!("Setting up configuration...");
-    let sink = build_sink(args.terminal, config.color_order.as_deref())?;
+    let sink = build_sink(args.terminal, config.color_order.as_deref(), &config.matrix)?;
 
     tracing::info!("Initializing state...");
     let state = Arc::new(RwLock::new(State::default()));
 
     tracing::info!("Spawning tasks...");
     let mut tasks = JoinSet::new();
-    tasks.spawn(drive(sink, state.clone(), metrics.clone()));
+    // Reactions / doodles: realtime task → render thread.
+    let (live_tx, live_rx) = live::channel();
+    // The render loop is blocking and never yields: give it its own OS
+    // thread rather than an async worker (the Zero W's single core gets
+    // a single worker, which it would otherwise monopolize).
+    {
+        let state = state.clone();
+        let metrics = metrics.clone();
+        tasks.spawn_blocking(move || drive(sink, &state, &metrics, &live_rx));
+    }
     tasks.spawn(async move {
         state::sync(
             config.id,
@@ -95,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
             config.supabase_anon_key,
             state,
             metrics,
+            live_tx,
         )
         .await
     });
@@ -115,34 +126,54 @@ async fn main() -> anyhow::Result<()> {
 fn build_sink(
     terminal: bool,
     color_order: Option<&str>,
+    tuning: &config::MatrixTuning,
 ) -> anyhow::Result<Box<dyn MatrixSink>> {
     if terminal {
         return Ok(Box::new(TerminalMatrixSink::new(64, 64, 30.0)));
     }
-    let order = led_driver::color_order::from_config(color_order)
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let order =
+        led_driver::color_order::from_config(color_order).map_err(|e| anyhow::anyhow!(e))?;
     match led_driver::model::detect() {
         led_driver::model::PiModel::Pi5 => build_rp1_sink(order),
-        led_driver::model::PiModel::Bcm => build_bcm_sink(order),
+        led_driver::model::PiModel::Bcm => build_bcm_sink(order, tuning),
     }
 }
 
 #[cfg(feature = "rpi")]
 fn build_bcm_sink(
     order: led_driver::color_order::ColorOrder,
+    tuning: &config::MatrixTuning,
 ) -> anyhow::Result<Box<dyn MatrixSink>> {
     use led_driver::sink::RpiMatrixSink;
     use rpi_led_panel::RGBMatrixConfig;
+    let defaults = RGBMatrixConfig::default();
+    let tuning = tuning.clamped();
+    // Unset knobs keep rpi-led-panel's defaults, so existing configs
+    // behave exactly as before.
     let matrix_config = RGBMatrixConfig {
         led_sequence: order.into(),
-        ..Default::default()
+        pwm_bits: tuning.pwm_bits.unwrap_or(defaults.pwm_bits),
+        pwm_lsb_nanoseconds: tuning
+            .pwm_lsb_nanoseconds
+            .unwrap_or(defaults.pwm_lsb_nanoseconds),
+        dither_bits: tuning.dither_bits.unwrap_or(defaults.dither_bits),
+        refresh_rate: tuning.refresh_rate.unwrap_or(defaults.refresh_rate),
+        ..defaults
     };
+    tracing::info!(
+        pwm_bits = matrix_config.pwm_bits,
+        pwm_lsb_ns = matrix_config.pwm_lsb_nanoseconds,
+        dither_bits = matrix_config.dither_bits,
+        refresh_rate = matrix_config.refresh_rate,
+        "BCM matrix timing"
+    );
     Ok(Box::new(RpiMatrixSink::new(matrix_config)?))
 }
 
 #[cfg(not(feature = "rpi"))]
 fn build_bcm_sink(
     _order: led_driver::color_order::ColorOrder,
+    _tuning: &config::MatrixTuning,
 ) -> anyhow::Result<Box<dyn MatrixSink>> {
     anyhow::bail!(
         "this board uses the BCM GPIO backend but the binary was built without the \

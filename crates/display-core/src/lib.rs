@@ -20,12 +20,15 @@ use embedded_graphics::{
 use serde::{Deserialize, Serialize};
 
 pub mod frames;
+pub mod overlay;
 pub mod sims;
 
 pub use frames::{
-    boot, clock, fire, fluid, fx, gif, image, lava, life, physarum, plasma, pong, rain, rd, sand,
-    setup, shapes, sky, starfield, swarm, test, text, warp,
+    aquarium, boot, city, clock, fire, fireworks, fluid, fx, gif, image, lava, life, maze, physarum,
+    plasma, pong, rain, rd, sand, setup, shapes, sky, sort, starfield, swarm, test, tetris, text,
+    warp,
 };
+pub use frames::kit::LocalTime;
 pub use sims::SimHost;
 pub use frames::text::{
     MarqueeOptions, RainbowOptions, Rgb, TextEntry, TextEntryColor, TextEntryOptions,
@@ -55,6 +58,14 @@ pub struct PanelState {
     /// so it defaults to full rather than black.
     #[serde(default = "full_brightness")]
     pub brightness: f32,
+    /// Reaction animation playing over the scene (see [`overlay`]).
+    /// Ephemeral, injected per frame by the driver / WASM preview from
+    /// Realtime Broadcast events — never persisted, so not on the wire.
+    #[serde(skip)]
+    pub overlay: Option<overlay::ActiveOverlay>,
+    /// Live finger-drawn doodle layer, same story as `overlay`.
+    #[serde(skip)]
+    pub doodle: Option<overlay::DoodleLayer>,
 }
 
 fn full_brightness() -> f32 {
@@ -68,6 +79,8 @@ impl Default for PanelState {
             is_off: false,
             flash: FlashState::default(),
             brightness: 1.0,
+            overlay: None,
+            doodle: None,
         }
     }
 }
@@ -98,6 +111,10 @@ pub enum Mode {
     Fx(fx::FxScene),
     Sky(sky::SkyScene),
     Pong(pong::PongScene),
+    Tetris(tetris::TetrisScene),
+    Fireworks(fireworks::FireworksScene),
+    Aquarium(aquarium::AquariumScene),
+    City(city::CityScene),
     // Stateful sims — the payload is just config; per-frame state
     // lives in the caller's SimHost (see `sims`).
     Physarum(physarum::PhysarumConfig),
@@ -105,6 +122,8 @@ pub enum Mode {
     Fluid(fluid::FluidConfig),
     Sand(sand::SandConfig),
     Swarm(swarm::SwarmConfig),
+    Maze(maze::MazeConfig),
+    Sort(sort::SortConfig),
     Boot(boot::BootScene),
     Setup(setup::SetupScene),
 }
@@ -156,19 +175,39 @@ where
         return Ok(());
     }
 
-    let brightness = frame.panel.brightness.clamp(0.0, 1.0);
-    if brightness >= 0.999 {
-        dispatch(frame, step, sims, canvas)
+    let brightness = finite_unit(frame.panel.brightness);
+    // A visible doodle dims the scene underneath so the drawing reads.
+    let scene_scale = brightness * overlay::backdrop_scale(frame.panel.doodle.as_ref());
+    if scene_scale >= 0.999 {
+        dispatch(frame, step, sims, canvas)?;
     } else {
         // Render through a wrapper that scales every drawn pixel.
         // embedded-graphics' fill_*/clear default impls all route
         // through draw_iter, so this catches every mode + the flash
         // overlay without each renderer knowing about brightness.
-        let mut dimmed = BrightnessTarget {
-            inner: canvas,
-            scale: brightness,
-        };
-        dispatch(frame, step, sims, &mut dimmed)
+        let mut dimmed = BrightnessTarget::new(canvas, scene_scale);
+        dispatch(frame, step, sims, &mut dimmed)?;
+    }
+
+    // Live layers go on top at the panel's own brightness.
+    let (ov, doodle) = (frame.panel.overlay.as_ref(), frame.panel.doodle.as_ref());
+    if ov.is_some() || doodle.is_some() {
+        if brightness >= 0.999 {
+            overlay::draw(ov, doodle, canvas)?;
+        } else {
+            overlay::draw(ov, doodle, &mut BrightnessTarget::new(canvas, brightness))?;
+        }
+    }
+    Ok(())
+}
+
+/// Brightness clamped to [0, 1]; NaN (a corrupt persisted value)
+/// renders at full rather than black.
+fn finite_unit(v: f32) -> f32 {
+    if v.is_nan() {
+        1.0
+    } else {
+        v.clamp(0.0, 1.0)
     }
 }
 
@@ -193,11 +232,17 @@ where
         Mode::Fx(f) => fx::render(f, step, canvas)?,
         Mode::Sky(s) => sky::render(s, step, canvas)?,
         Mode::Pong(p) => pong::render(p, step, canvas)?,
+        Mode::Tetris(t) => tetris::render(t, step, canvas)?,
+        Mode::Fireworks(f) => fireworks::render(f, step, canvas)?,
+        Mode::Aquarium(a) => aquarium::render(a, step, canvas)?,
+        Mode::City(c) => city::render(c, step, canvas)?,
         Mode::Physarum(c) => physarum::render(sims.physarum(c, step), c, canvas)?,
         Mode::Rd(c) => rd::render(sims.rd(c, step), c, canvas)?,
         Mode::Fluid(c) => fluid::render(sims.fluid(c, step), c, canvas)?,
         Mode::Sand(c) => sand::render(sims.sand(c, step), c, canvas)?,
         Mode::Swarm(c) => swarm::render(sims.swarm(c, step), c, canvas)?,
+        Mode::Maze(c) => maze::render(sims.maze(c, step), c, canvas)?,
+        Mode::Sort(c) => sort::render(sims.sort(c, step), c, canvas)?,
         Mode::Boot(b) => boot::render(b, step, canvas)?,
         Mode::Setup(s) => setup::render(s, step, canvas)?,
     }
@@ -208,13 +253,39 @@ where
 /// `DrawTarget` wrapper that scales every pixel's color by `scale`
 /// before forwarding to the real canvas. Used to apply the panel's
 /// global brightness as a final multiply.
+///
+/// The multiply is precomputed into a 256-entry LUT once per frame:
+/// `(c as f32 * scale) as u8` per channel per pixel was ~12k float
+/// multiplies + saturating float→int conversions a frame, which on
+/// the Pi Zero W's VFPv2 cost several times the render of a cheap
+/// scene. The table holds exactly those values, so output is
+/// bit-identical.
 struct BrightnessTarget<'a, D> {
     inner: &'a mut D,
-    scale: f32,
+    lut: [u8; 256],
 }
 
-#[allow(clippy::cast_possible_truncation)]
-#[allow(clippy::cast_sign_loss)]
+impl<'a, D> BrightnessTarget<'a, D> {
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_sign_loss)]
+    fn new(inner: &'a mut D, scale: f32) -> Self {
+        let mut lut = [0u8; 256];
+        for (c, out) in (0u8..=255).zip(lut.iter_mut()) {
+            *out = (f32::from(c) * scale) as u8;
+        }
+        Self { inner, lut }
+    }
+}
+
+#[inline]
+fn scale_rgb(lut: &[u8; 256], c: Rgb888) -> Rgb888 {
+    Rgb888::new(
+        lut[usize::from(c.r())],
+        lut[usize::from(c.g())],
+        lut[usize::from(c.b())],
+    )
+}
+
 impl<D> DrawTarget for BrightnessTarget<'_, D>
 where
     D: DrawTarget<Color = Rgb888> + OriginDimensions,
@@ -226,13 +297,23 @@ where
     where
         I: IntoIterator<Item = Pixel<Rgb888>>,
     {
-        let s = self.scale;
-        let scale = |c: u8| (f32::from(c) * s) as u8;
-        self.inner.draw_iter(
-            pixels
-                .into_iter()
-                .map(|Pixel(p, c)| Pixel(p, Rgb888::new(scale(c.r()), scale(c.g()), scale(c.b())))),
-        )
+        let lut = &self.lut;
+        self.inner
+            .draw_iter(pixels.into_iter().map(|Pixel(p, c)| Pixel(p, scale_rgb(lut, c))))
+    }
+
+    fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Rgb888>,
+    {
+        let lut = &self.lut;
+        self.inner
+            .fill_contiguous(area, colors.into_iter().map(|c| scale_rgb(lut, c)))
+    }
+
+    fn fill_solid(&mut self, area: &Rectangle, color: Rgb888) -> Result<(), Self::Error> {
+        let c = scale_rgb(&self.lut, color);
+        self.inner.fill_solid(area, c)
     }
 }
 

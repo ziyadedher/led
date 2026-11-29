@@ -1,6 +1,6 @@
 "use client";
 
-import { MicroLabel, PixelValue } from "@/app/components/ui";
+import { MicroLabel } from "@/app/components/ui";
 
 /** Single source of truth: at/above this length the marquee is
  * auto-enabled (a static message this long won't fit the panel).
@@ -29,33 +29,26 @@ export function EffectsPanel({
   const isForced = messageLength >= FORCE_ENABLE_MARQUEE_LENGTH;
   const min = isForced ? 1 : 0;
   // Forced + stored 0 means the page transmits `autoForcedSpeed`, so
-  // that's what we display — clamping to `min` showed 01 while the
-  // wire carried 10. Other below-min values still clamp defensively.
+  // that's what we display.
   const displayValue = isForced
     ? value.marqueeSpeed === 0
       ? autoForcedSpeed
       : Math.max(value.marqueeSpeed, min)
     : value.marqueeSpeed;
   const pct = ((displayValue - min) / (MAX_SPEED - min)) * 100;
+  const readout = displayValue === 0 ? "Off" : `${displayValue}`;
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <MicroLabel>marquee</MicroLabel>
-        <span
-          className={[
-            "flex items-baseline gap-1 font-mono text-[10px] uppercase tracking-[0.2em]",
-            isForced ? "text-(--color-amber)" : "text-(--color-text-faint)",
-          ].join(" ")}
-        >
-          {isForced ? <span>auto-forced ·</span> : null}
-          <PixelValue>{String(displayValue).padStart(2, "0")}</PixelValue>
-          <span>px·step⁻¹</span>
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <MicroLabel>Scroll speed</MicroLabel>
+        <span className="font-mono text-[13px] font-medium tabular-nums text-(--color-text)">
+          {readout}
         </span>
       </div>
       <div className="flex items-center gap-3">
-        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
-          {isForced ? "min" : "off"}
+        <span className="w-12 shrink-0 text-[12px] text-(--color-text-faint)">
+          {isForced ? "Slow" : "Off"}
         </span>
         <input
           type="range"
@@ -63,16 +56,22 @@ export function EffectsPanel({
           max={MAX_SPEED}
           value={displayValue}
           onChange={(e) => onChange({ marqueeSpeed: Number(e.target.value) })}
-          className="fader flex-1"
+          className="fader min-w-0 flex-1"
           style={
             { ["--fader-pos" as string]: `${pct}%` } as React.CSSProperties
           }
-          aria-label="Marquee speed"
+          aria-label="Scroll speed"
+          aria-valuetext={readout}
         />
-        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
-          fast
+        <span className="w-12 shrink-0 text-right text-[12px] text-(--color-text-faint)">
+          Fast
         </span>
       </div>
+      {isForced ? (
+        <p className="text-[12px] text-(--color-amber-text)">
+          Long messages always scroll so they fit the panel.
+        </p>
+      ) : null}
     </div>
   );
 }

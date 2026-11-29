@@ -2,6 +2,8 @@
 
 import { useId, useRef } from "react";
 
+import { FOCUS_RING } from "./ui";
+
 export type SegmentOption<T extends string> = {
   id: T;
   label: string;
@@ -11,13 +13,8 @@ export type SegmentOption<T extends string> = {
 
 /**
  * Shared "pick one of N" control — a `role="radiogroup"` of pill
- * segments with the dark-instrument aesthetic. Replaces the divergent
- * hand-rolled toggle idioms across the editors (clock H12/H24, seconds
- * on/off, meridiem, …).
- *
- * Keyboard model: roving tabindex (only the active segment is in the
- * tab order); Left/Up and Right/Down move + select the neighbour,
- * Home/End jump to the ends. Visible focus ring on each segment.
+ * segments. Roving tabindex; arrows move + select, Home/End jump.
+ * Wraps onto multiple lines instead of overflowing on narrow phones.
  */
 export function SegmentedToggle<T extends string>({
   options,
@@ -75,7 +72,7 @@ export function SegmentedToggle<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="flex items-center gap-px border border-(--color-border)"
+      className="flex max-w-full flex-wrap items-center gap-1.5"
     >
       {options.map((o, i) => {
         const active = o.id === value;
@@ -93,11 +90,10 @@ export function SegmentedToggle<T extends string>({
             title={o.blurb}
             onClick={() => onChange(o.id)}
             className={[
-              "px-3 py-1 font-mono text-[10px] uppercase tracking-[0.3em] transition-colors",
-              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--color-accent) focus-visible:ring-inset",
-              active
-                ? "bg-(--color-accent) text-(--color-bg)"
-                : "text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
+              // flex-auto: when a long option list wraps, rows fill edge to edge
+              // instead of leaving one ragged orphan.
+              "pg-option flex-auto first-letter:uppercase coarse:min-h-10",
+              FOCUS_RING,
             ].join(" ")}
           >
             {o.label}

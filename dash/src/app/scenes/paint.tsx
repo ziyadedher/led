@@ -12,6 +12,7 @@ import { FOCUS_RING } from "@/app/components/ui";
 import { useRovingRadio } from "@/app/components/useRovingRadio";
 import { panels } from "@/utils/actions";
 import { LED_ORANGE, parseRgb, type Rgb } from "@/utils/color";
+import { runWrite } from "@/utils/toast";
 
 const PANEL_W = 64;
 const PANEL_H = 64;
@@ -117,10 +118,14 @@ export function PaintComposer({
     };
     // Store the exact bytes we're shipping for the echo guard.
     lastPushedRef.current = new Uint8ClampedArray(next);
-    void panels.setMode.call(
-      panelId,
-      "paint",
-      cfg as unknown as Record<string, unknown>,
+    void runWrite(
+      () =>
+        panels.setMode.call(
+          panelId,
+          "paint",
+          cfg as unknown as Record<string, unknown>,
+        ),
+      "Couldn't save your drawing to the panel. It's still here; try again.",
     );
   };
 
@@ -220,21 +225,21 @@ export function PaintComposer({
 
   return (
     <ComposerShell title="paint" status="64×64 pixel editor" ariaLabel="Paint configuration">
-      {/* Tool row */}
-      <div className="flex flex-wrap items-center gap-2">
-        <ToolGroup
-          tool={tool}
-          onChange={(t) => {
-            setTool(t);
-            if (t === "brush") rememberColor(color);
-          }}
-        />
-        <span aria-hidden className="flex-1" />
+      {/* Tools on one full-width row, history actions on the next: the
+          inspector column is too narrow for both without ragged wrapping. */}
+      <ToolGroup
+        tool={tool}
+        onChange={(t) => {
+          setTool(t);
+          if (t === "brush") rememberColor(color);
+        }}
+      />
+      <div className="flex items-center justify-end gap-2">
         <SmallButton onClick={undo} disabled={undoLen === 0}>
-          undo
+          Undo
         </SmallButton>
         <SmallButton onClick={redo} disabled={redoLen === 0}>
-          redo
+          Redo
         </SmallButton>
         <SmallButton
           onClick={handleClearTap}
@@ -244,7 +249,7 @@ export function PaintComposer({
           variant="danger"
           armed={clearArmed}
         >
-          {clearArmed ? "sure?" : "clear"}
+          {clearArmed ? "Sure?" : "Clear"}
         </SmallButton>
       </div>
 
@@ -289,7 +294,7 @@ export function PaintComposer({
         </div>
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <SolidColorPicker value={color} onChange={changeColor} />
     </ComposerShell>
@@ -308,13 +313,13 @@ function bytesEqual(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
 /* ─── canvas ──────────────────────────────────────────────────────── */
 
 // Canvas 2D can't consume CSS custom properties directly, so resolve
-// the surface token once and cache the string — the palette is static,
+// the screen token (the canvas is the panel's glass in both themes) once and cache the string — the palette is static,
 // and a getComputedStyle on every repaint would be wasted layout work.
 let cachedSurfaceColor: string | null = null;
 function canvasSurfaceColor(canvas: HTMLCanvasElement): string {
   cachedSurfaceColor ??=
-    getComputedStyle(canvas).getPropertyValue("--color-surface").trim() ||
-    "#0f0f12";
+    getComputedStyle(canvas).getPropertyValue("--color-screen").trim() ||
+    "#140c18";
   return cachedSurfaceColor;
 }
 
@@ -540,7 +545,7 @@ function PaintCanvas({
       aria-label="Paint canvas — arrow keys move the cursor, Enter or Space paints"
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className={`relative mx-auto aspect-square w-full max-w-[384px] border border-(--color-border) bg-(--color-bg) ${FOCUS_RING}`}
+      className={`relative mx-auto aspect-square w-full max-w-[440px] overflow-hidden rounded-[18px] border-[10px] border-(--color-bezel) bg-(--color-screen) shadow-(--shadow-bezel) ${FOCUS_RING}`}
     >
       <canvas
         ref={canvasRef}
@@ -578,10 +583,10 @@ function ToolGroup({
   onChange: (t: Tool) => void;
 }) {
   const tools: { id: Tool; glyph: string; label: string }[] = [
-    { id: "brush", glyph: "✎", label: "brush" },
-    { id: "fill", glyph: "▣", label: "fill" },
-    { id: "eraser", glyph: "▢", label: "erase" },
-    { id: "eyedrop", glyph: "◉", label: "pick" },
+    { id: "brush", glyph: "✎", label: "Brush" },
+    { id: "fill", glyph: "▣", label: "Fill" },
+    { id: "eraser", glyph: "▢", label: "Erase" },
+    { id: "eyedrop", glyph: "◉", label: "Pick" },
   ];
   // Roving tabindex so the radiogroup honors the radio contract:
   // arrows move + select, one Tab stop for the whole group.
@@ -591,7 +596,7 @@ function ToolGroup({
       role="radiogroup"
       aria-label="Tool"
       onKeyDown={radio.onKeyDown}
-      className="flex items-center gap-px border border-(--color-border)"
+      className="flex w-full items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
     >
       {tools.map((t, i) => {
         const active = t.id === tool;
@@ -602,10 +607,10 @@ function ToolGroup({
             title={t.label}
             aria-label={t.label}
             className={[
-              "flex h-7 items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-[0.25em] transition-colors",
+              "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[13px] font-medium transition-colors coarse:min-h-10",
               `${FOCUS_RING} focus-visible:ring-inset`,
               active
-                ? "bg-(--color-accent)/15 text-(--color-accent)"
+                ? "bg-(--color-accent)/15 text-(--color-accent-deep)"
                 : "text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
             ].join(" ")}
           >
@@ -643,7 +648,7 @@ function SmallButton({
       onKeyDown={onKeyDown}
       disabled={disabled}
       className={[
-        "border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.25em] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        "min-h-9 rounded-(--radius-control) border px-3 text-[13px] font-medium transition-colors first-letter:uppercase disabled:cursor-not-allowed disabled:opacity-40 coarse:min-h-10",
         FOCUS_RING,
         variant === "danger"
           ? armed

@@ -90,16 +90,16 @@ export function SolidColorPicker({
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
         {/* The swatch doubles as the native color-picker trigger — the
          * only practical color entry on mobile, where typing hex into
          * a caps-tracked field is miserable. The input is sr-only, so
          * its keyboard focus is surfaced on the label via focus-within
          * (otherwise tabbing here is an invisible stop). */}
-        <label className="cursor-pointer focus-within:ring-1 focus-within:ring-(--color-accent) focus-within:ring-offset-1 focus-within:ring-offset-(--color-bg)">
+        <label className="cursor-pointer rounded-(--radius-control) focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-(--color-accent)">
           <span
-            className="inline-block h-5 w-5 shrink-0 border border-(--color-border-strong)"
+            className="block h-10 w-10 shrink-0 rounded-(--radius-control) border border-(--color-border-strong) coarse:h-11 coarse:w-11"
             style={{
               backgroundColor: pickerDraft,
               boxShadow: `0 0 10px -2px ${pickerDraft}`,
@@ -130,20 +130,16 @@ export function SolidColorPicker({
           autoCapitalize="characters"
           autoComplete="off"
           inputMode="text"
-          className="flex-1 border-0 border-b border-(--color-border-strong) bg-transparent p-0 pb-0.5 font-mono text-sm uppercase tracking-wider text-(--color-text) focus:border-(--color-accent) focus:outline-none focus:ring-0"
+          className="h-10 min-w-0 flex-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-3 font-code text-[16px] sm:text-[14px] uppercase tracking-wider text-(--color-text) focus:border-(--color-accent) focus:outline-none focus:ring-0 coarse:h-11"
           placeholder="#RRGGBB"
           maxLength={7}
           aria-label="Hex color"
         />
-        <span className="font-mono text-[9px] uppercase tracking-[0.2em] tabular-nums text-(--color-text-faint)">
-          {String(value.r).padStart(3, "0")}·{String(value.g).padStart(3, "0")}
-          ·{String(value.b).padStart(3, "0")}
-        </span>
       </div>
 
       {/* Buttons are 24×24 hit areas around 16px painted squares —
        * the packed-16px grid guaranteed mis-taps on touch. */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="grid grid-cols-8 gap-1">
         {PRESETS.map((preset) => {
           const rgb = hexToRgb(preset.hex);
           if (!rgb) return null;
@@ -154,24 +150,24 @@ export function SolidColorPicker({
               key={preset.token}
               type="button"
               onClick={() => onChange(rgb)}
-              className={`group flex h-6 w-6 items-center justify-center ${FOCUS_RING}`}
+              aria-pressed={active}
+              className={`group flex h-9 items-center justify-center rounded-[8px] coarse:h-11 ${FOCUS_RING}`}
               title={`${preset.label} ${preset.hex}`}
               aria-label={`Pick ${preset.label}`}
             >
               <span
                 aria-hidden
                 className={[
-                  "relative block h-4 w-4 border transition",
+                  "relative block h-6 w-6 rounded-full transition-transform group-active:scale-90",
                   active
-                    ? "border-(--color-text)"
-                    : "border-(--color-border) group-hover:border-(--color-border-strong)",
+                    ? "ring-2 ring-(--color-text) ring-offset-2 ring-offset-(--color-surface)"
+                    : "ring-1 ring-black/40",
                 ].join(" ")}
-                style={{ backgroundColor: `var(${preset.token})` }}
-              >
-                {active ? (
-                  <span className="pointer-events-none absolute inset-0 ring-1 ring-(--color-text)/60" />
-                ) : null}
-              </span>
+                style={{
+                  backgroundColor: `var(${preset.token})`,
+                  boxShadow: active ? `0 0 12px var(${preset.token})` : undefined,
+                }}
+              />
             </button>
           );
         })}

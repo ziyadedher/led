@@ -1,35 +1,34 @@
 "use client";
 
-import { PowerIcon } from "@heroicons/react/24/outline";
-import { useCallback, useMemo, useState } from "react";
+import {
+  ArrowsPointingInIcon,
+  ArrowsPointingOutIcon,
+  Squares2X2Icon,
+} from "@heroicons/react/20/solid";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { BrightnessControl } from "@/app/components/BrightnessControl";
-import { Composer } from "@/app/components/Composer";
+import { AppHeader } from "@/app/components/AppHeader";
+import { AppearanceSheet } from "@/app/components/AppearanceSheet";
 import { type ColorState } from "@/app/components/ColorPicker";
-import { CornerBracket } from "@/app/components/ComposerShell";
+import { Composer } from "@/app/components/Composer";
 import {
   FORCE_ENABLE_MARQUEE_LENGTH,
   type EffectsState,
 } from "@/app/components/EffectsPanel";
+import { DoodleSheet } from "@/app/components/DoodleSheet";
 import { EntriesList } from "@/app/components/EntriesList";
-import { InstrumentHeader } from "@/app/components/InstrumentHeader";
-import { MatrixFrame, MatrixPreview } from "@/app/components/MatrixPreview";
-import {
-  PANEL_CONTENT_ID,
-  PanelSwitcher,
-} from "@/app/components/PanelSwitcher";
-import {
-  PlateButton,
-  PlateCell,
-  SectionPlate,
-} from "@/app/components/SectionPlate";
-import { StatusBar } from "@/app/components/StatusBar";
-import { Lamp, PixelValue } from "@/app/components/ui";
+import { LivePanel } from "@/app/components/LivePanel";
+import { MatrixFrame } from "@/app/components/MatrixPreview";
+import { PanelControls } from "@/app/components/PanelControls";
+import { PANEL_CONTENT_ID, PanelSwitcher } from "@/app/components/PanelSwitcher";
+import { PreviewStage } from "@/app/components/PreviewStage";
+import { Sheet } from "@/app/components/Sheet";
+import { Toaster } from "@/app/components/Toaster";
+import { EmptyState, FOCUS_RING, Kbd } from "@/app/components/ui";
 import { PanelContext } from "@/app/context";
 import { SCENES } from "@/app/scenes";
-import { parseLifeConfig, useLifeScene } from "@/app/scenes/life";
-import { MODE_CONTENT_ID, ModeSwitcher } from "@/app/scenes/ModeSwitcher";
-import { MODES } from "@/app/scenes/types";
+import { ModeGallery } from "@/app/scenes/ModeGallery";
+import { MODES, modeMeta } from "@/app/scenes/types";
 import {
   entries,
   panels,
@@ -37,27 +36,30 @@ import {
   useRealtimeRevalidation,
 } from "@/utils/actions";
 import { LED_ORANGE } from "@/utils/color";
-import { isOffline, relativeTime } from "@/utils/offline";
+import { isOffline } from "@/utils/offline";
+import { useModeSwitch } from "@/utils/useModeSwitch";
 import { useNow } from "@/utils/useNow";
-import { useReducedMotion } from "@/utils/useReducedMotion";
 
-/** Marquee speed applied when a long payload force-enables the
+/** Marquee speed applied when a long message force-enables the
  * marquee while the user has it at 0. EffectsPanel's
- * `autoForcedSpeed` default mirrors this so display and wire value
- * can't diverge. */
+ * `autoForcedSpeed` default mirrors this. */
 const AUTO_FORCED_DEFAULT = 10;
 
+/**
+ * The studio. One live preview instance, positioned by a CSS grid:
+ *
+ *  phone   header → panel pills → sticky viewfinder → inspector, with a
+ *          thumb-zone dock (power / pause / brightness / modes) and the
+ *          mode gallery in a full-height sheet;
+ *  desktop header over three columns: fleet rail │ large preview +
+ *          transport │ inspector with Settings / Modes tabs. Each
+ *          column scrolls on its own, so the preview never leaves view.
+ */
 export default function Page() {
   const realtimeStatus = useRealtimeRevalidation();
   const { data: panelsData, isLoading: panelsLoading } = panels.get.useSWR();
 
   const [chosenPanelId, setChosenPanelId] = useState<string | null>(null);
-  const defaultPanelId = useMemo(() => {
-    if (!panelsData || panelsData.length === 0) return "";
-    return panelsData[0].id;
-  }, [panelsData]);
-  // Drop the chosen pin when its panel disappears server-side. Set
-  // during render — React 19 deduplicates and skips the extra paint.
   if (
     chosenPanelId != null &&
     panelsData &&
@@ -65,11 +67,20 @@ export default function Page() {
   ) {
     setChosenPanelId(null);
   }
+  // Until the user picks one, land on the first panel that's actually
+  // online (an offline panel's blank preview is a poor first screen).
+  // The choice is pinned on first resolve so a heartbeat can't make
+  // the selection jump around under the user.
+  // 5s is plenty for the offline flag; the 1 Hz clock lives in
+  // PreviewStage so ticking doesn't re-render every composer.
+  const now = useNow(5_000);
+  const defaultPanelId = useMemo(() => {
+    if (!panelsData || panelsData.length === 0) return "";
+    return (panelsData.find((p) => !isOffline(p.last_seen, now)) ?? panelsData[0]).id;
+  }, [panelsData, now]);
+  if (chosenPanelId == null && defaultPanelId) setChosenPanelId(defaultPanelId);
   const panelId = chosenPanelId ?? defaultPanelId;
 
-  // Resolve the active panel + its mode in one pass instead of
-  // re-scanning panelsData with find/some/find every render. Unknown
-  // modes fall through to text.
   const { activePanel, activeMode } = useMemo(() => {
     const panel = panelsData?.find((p) => p.id === panelId);
     const mode: PanelMode = MODES.some((m) => m.id === panel?.mode)
@@ -77,396 +88,516 @@ export default function Page() {
       : "text";
     return { activePanel: panel, activeMode: mode };
   }, [panelsData, panelId]);
-  const frame = SCENES[activeMode];
+  const scene = SCENES[activeMode];
+  const meta = modeMeta(activeMode);
 
-  const hasPanels = (panelsData?.length ?? 0) > 0;
+  const offline = activePanel ? isOffline(activePanel.last_seen, now) : false;
 
-  // 1Hz tick for the clock simulator + offline indicator.
-  const now = useNow(1_000);
-  const activePanelOffline = isOffline(activePanel?.last_seen, now);
+  // The active panel's mode_config, fetched separately from the light
+  // index and only when it actually moved (egress).
+  const config = panels.config.useSWR(panelId, activePanel);
+  // Gate on having a config for the current mode, NOT on freshness: a
+  // foreign write (brightness from another tab, MCP) must not unmount
+  // the editor and throw away its local state while a refetch runs.
+  const configReady = activeMode === "text" || config.ready;
+  const rawConfig = config.ready ? config.data?.config : undefined;
+  const activeConfig = useMemo(() => scene.parse(rawConfig), [scene, rawConfig]);
 
-  // Composer state (text mode).
+  /* ── text composer state ─────────────────────────────────────── */
   const [message, setMessage] = useState("");
-  const [color, setColor] = useState<ColorState>({
-    mode: "rgb",
-    rgb: LED_ORANGE,
-  });
+  const [color, setColor] = useState<ColorState>({ mode: "rgb", rgb: LED_ORANGE });
   const [effects, setEffects] = useState<EffectsState>({ marqueeSpeed: 0 });
   const [submitError, setSubmitError] = useState(false);
 
-  // Switching panels starts a fresh composition. Reset composer
-  // effects and clear any stale transmit-failure flag — done during
-  // render via the documented "adjust state when a prop changes"
-  // pattern (matches the chosenPanelId reset above). The reset is
-  // message-aware: a still-long payload re-applies the auto-forced
-  // marquee default immediately, which used to be handled by a pair
-  // of effects whose ordering left the state at 0-while-forced (UI
-  // showed 01, the wire carried 10).
   const [effectsPanelId, setEffectsPanelId] = useState(panelId);
   if (effectsPanelId !== panelId) {
     setEffectsPanelId(panelId);
     setEffects({
       marqueeSpeed:
-        message.length >= FORCE_ENABLE_MARQUEE_LENGTH
-          ? AUTO_FORCED_DEFAULT
-          : 0,
+        message.length >= FORCE_ENABLE_MARQUEE_LENGTH ? AUTO_FORCED_DEFAULT : 0,
     });
     setSubmitError(false);
   }
 
-  const isSubmittable =
-    activeMode === "text" && message.length > 0 && panelId.length > 0;
   const isMarqueeForced = message.length >= FORCE_ENABLE_MARQUEE_LENGTH;
-
-  // A long payload with the slider at 0 transmits at the auto-forced
-  // default; EffectsPanel displays the same value via autoForcedSpeed.
   const effectiveMarqueeSpeed =
     isMarqueeForced && effects.marqueeSpeed === 0
       ? AUTO_FORCED_DEFAULT
       : effects.marqueeSpeed;
+  const isSubmittable = activeMode === "text" && message.length > 0 && panelId.length > 0;
 
   const handleSubmit = useCallback(async () => {
     if (!panelId) return;
     const wireColor =
       color.mode === "rgb"
         ? { Rgb: color.rgb }
-        : {
-            Rainbow: {
-              is_per_letter: color.perLetter,
-              speed: color.speed,
-            },
-          };
+        : { Rainbow: { is_per_letter: color.perLetter, speed: color.speed } };
     setSubmitError(false);
     try {
-      // actions.ts inserts optimistically + rolls back on error, so the
-      // queue updates instantly and no manual mutate is needed.
       await entries.add.call(panelId, {
         text: message,
-        options: {
-          color: wireColor,
-          marquee: { speed: effectiveMarqueeSpeed },
-        },
+        options: { color: wireColor, marquee: { speed: effectiveMarqueeSpeed } },
       });
     } catch (e) {
       setSubmitError(true);
-      // Re-throw so the Composer keeps the message + skips its
-      // success-only input refocus.
       throw e;
     }
-    // Only clear the payload once the transmit is confirmed.
     setMessage("");
   }, [color, message, panelId, effectiveMarqueeSpeed]);
 
-  // Parse the active mode's config once per mode_config change. Only
-  // the active mode's parser runs.
-  const activeConfig = useMemo(
-    () => frame.parse(activePanel?.mode_config),
-    [frame, activePanel?.mode_config],
+  /* ── modes ───────────────────────────────────────────────────── */
+  const { switchTo, pending } = useModeSwitch({
+    panelId,
+    panelName: activePanel?.name ?? "panel",
+    current: activeMode,
+    // Only a config known to belong to the current mode is snapshot;
+    // otherwise switchTo fetches the row before overwriting it.
+    currentConfig: config.ready
+      ? ((rawConfig as Record<string, unknown> | null | undefined) ?? {})
+      : null,
+    configAt: config.data?.at,
+    offline,
+  });
+
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
+  const [miniPreview, setMiniPreview] = useState(false);
+  // Phones: while a text field in the inspector has focus the on-screen
+  // keyboard takes half the screen, so the sticky preview drops to its
+  // thumbnail and the field stays visible.
+  const [typing, setTyping] = useState(false);
+  const compactPreview = miniPreview || typing;
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [doodleOpen, setDoodleOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const liveBarRef = useRef<HTMLDivElement>(null);
+  const openDoodle = () => {
+    setLiveOpen(false);
+    setDoodleOpen(true);
+  };
+
+  const pickMode = (m: PanelMode) => {
+    void switchTo(m);
+    setGalleryOpen(false);
+  };
+
+  // Desktop keyboard shortcuts. Never fire while typing, and none of
+  // them write to a panel (panel writes stay explicit clicks).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select, [contenteditable=true]") || t.closest("[role=dialog]")))
+        return;
+      const list = panelsData ?? [];
+      const idx = list.findIndex((p) => p.id === panelId);
+      if (e.key === "/") {
+        e.preventDefault();
+        if (window.matchMedia("(min-width: 1024px)").matches) {
+          setInspectorTab("modes");
+          requestAnimationFrame(() => searchRef.current?.focus());
+        } else {
+          setGalleryOpen(true);
+        }
+      } else if (e.key === "?") {
+        setShortcutsOpen(true);
+      } else if (e.key === "[" || e.key === "]") {
+        if (list.length === 0) return;
+        const next = (idx + (e.key === "]" ? 1 : -1) + list.length) % list.length;
+        setChosenPanelId(list[next].id);
+      } else if (/^[1-9]$/.test(e.key)) {
+        const p = list[Number(e.key) - 1];
+        if (p) setChosenPanelId(p.id);
+      } else if (e.key === "r") {
+        // Reactions: focus the bar under the desktop preview, or open
+        // the sheet on phones. Sending is still an explicit key/tap.
+        if (window.matchMedia("(min-width: 1024px)").matches && liveBarRef.current) {
+          liveBarRef.current.focus();
+          liveBarRef.current.scrollIntoView({ block: "nearest" });
+        } else {
+          setLiveOpen(true);
+        }
+      } else if (e.key === "d") {
+        setDoodleOpen(true);
+      } else if (e.key === "s") {
+        setInspectorTab("settings");
+      } else if (e.key === "m") {
+        setInspectorTab("modes");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panelsData, panelId]);
+
+  const hasPanels = (panelsData?.length ?? 0) > 0;
+
+  // Phone-only: shrink the sticky viewfinder to a thumbnail when the
+  // settings below need the room (paint, long forms, the keyboard).
+  const shrinkToggle = (
+    <button
+      type="button"
+      onClick={() => setMiniPreview((v) => !v)}
+      aria-label={miniPreview ? "Enlarge preview" : "Shrink preview"}
+      aria-pressed={miniPreview}
+      className={`flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-black/70 text-(--color-text-dim) backdrop-blur-md hover:text-(--color-text) lg:hidden ${FOCUS_RING}`}
+    >
+      {miniPreview ? (
+        <ArrowsPointingOutIcon aria-hidden className="h-4 w-4" />
+      ) : (
+        <ArrowsPointingInIcon aria-hidden className="h-4 w-4" />
+      )}
+    </button>
   );
 
-  // Life mode owns its own animation loop (rAF-driven cellular tick).
-  // Bypasses the SCENES registry's erased types — this is the one
-  // consumer that needs the life-typed config directly. The ticker
-  // must gate on reduced-motion and paused/off itself: each
-  // generation's new cells array would otherwise push a fresh scene
-  // through MatrixPreview's idle-wake path and animate right past the
-  // preview's own motion gates.
-  const reducedMotion = useReducedMotion();
-  const lifeConfig = useMemo(
-    () => parseLifeConfig(activePanel?.mode_config),
-    [activePanel?.mode_config],
-  );
-  const lifeScene = useLifeScene(
-    lifeConfig,
-    activeMode === "life" &&
-      !reducedMotion &&
-      !activePanelOffline &&
-      !(activePanel?.is_paused ?? false) &&
-      !(activePanel?.is_off ?? false),
+  /* ── pieces ──────────────────────────────────────────────────── */
+
+  const settings = !activePanel ? null : activeMode === "text" ? (
+    <div className="space-y-6">
+      <Composer
+        key={`${panelId}:text`}
+        message={message}
+        onMessageChange={(s) => {
+          if (submitError) setSubmitError(false);
+          setMessage(s);
+        }}
+        color={color}
+        onColorChange={setColor}
+        effects={effects}
+        onEffectsChange={setEffects}
+        onSubmit={handleSubmit}
+        disabled={!isSubmittable}
+        transmitFailed={submitError}
+        panelName={activePanel.name}
+      />
+      <section aria-labelledby="queue-heading" className="space-y-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 id="queue-heading" className="text-[15px] font-semibold text-(--color-text)">
+            Message queue
+          </h3>
+          <span className="text-[12px] text-(--color-text-faint)">
+            The first 7 show on the panel · drag to reorder
+          </span>
+        </div>
+        <EntriesList />
+      </section>
+    </div>
+  ) : configReady ? (
+    <scene.Composer key={`${panelId}:${activeMode}`} panelId={panelId} config={activeConfig} />
+  ) : (
+    <div className="plate space-y-3 p-4" aria-busy="true">
+      <div className="h-4 w-24 animate-pulse rounded bg-white/5" />
+      <div className="h-9 animate-pulse rounded-(--radius-control) bg-white/5" />
+      <div className="h-9 animate-pulse rounded-(--radius-control) bg-white/5" />
+      {config.error && !config.data ? (
+        <p role="alert" className="text-[13px] text-(--color-danger)">
+          Couldn&apos;t load {meta.label} settings. Retrying…
+        </p>
+      ) : (
+        <p className="text-[13px] text-(--color-text-faint)">Loading {meta.label} settings…</p>
+      )}
+    </div>
   );
 
-  // Build the Scene the simulator renders. Clock mode samples
-  // `now` internally, so its memo needs to re-run each tick — but
-  // only for the time-injected modes (clock / sky / pong); otherwise
-  // we'd re-stringify the entire scene
-  // (up to ~720KB for a fully-loaded gif) every second on the main
-  // thread for nothing. Hide `now` behind a mode-gated dep.
-  const clockTick =
-    activeMode === "clock" || activeMode === "sky" || activeMode === "pong"
-      ? now
-      : 0;
-  const modeFrame = useMemo(
-    () =>
-      frame.buildFrame(activeConfig, {
-        message,
-        color,
-        marqueeSpeed: effectiveMarqueeSpeed,
-        lifeScene,
-      }),
-    // eslint can't see through frame.buildFrame to know clock reads
-    // wall-clock time; clockTick keeps the dep array honest.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      frame,
-      activeConfig,
-      message,
-      color,
-      effectiveMarqueeSpeed,
-      lifeScene,
-      clockTick,
-    ],
+  const gallery = (opts: { autoFocus?: boolean; columns: string }) => (
+    <ModeGallery
+      current={activeMode}
+      pending={pending}
+      onPick={pickMode}
+      searchRef={searchRef}
+      autoFocusSearch={opts.autoFocus}
+      columnsClass={opts.columns}
+    />
   );
 
   return (
     <PanelContext.Provider value={panelId}>
-      <InstrumentHeader realtimeStatus={realtimeStatus} />
-      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-5 px-4 pt-5 pb-12 sm:px-6 lg:px-10">
-        {/* ─── instrument: matrix simulator ──────────────────────── */}
-        <section className="grid gap-4 lg:grid-cols-[1fr_240px]">
-          {/* This div is the tabpanel the PanelSwitcher tabs drive
-            * (each tab's aria-controls points at PANEL_CONTENT_ID). It
-            * deliberately excludes the <aside> holding the tablist —
-            * a tabpanel containing its own tabs is a circular ARIA
-            * relationship. When a panel is selected we label it by its
-            * tab; otherwise a static label so AT still announces the
-            * region. */}
-          <div
-            id={PANEL_CONTENT_ID}
-            role="tabpanel"
-            aria-label={hasPanels && panelId ? undefined : "Live simulator"}
-            aria-labelledby={
-              hasPanels && panelId ? `panel-tab-${panelId}` : undefined
-            }
-            className="relative"
+      <div className="min-h-dvh lg:grid lg:h-dvh lg:grid-cols-[288px_minmax(0,1fr)_minmax(400px,460px)] lg:grid-rows-[auto_minmax(0,1fr)] lg:overflow-hidden">
+        <div className="sticky top-0 z-30 lg:static lg:col-span-3">
+          <AppHeader
+            realtimeStatus={realtimeStatus}
+            onShowShortcuts={() => setShortcutsOpen(true)}
+            onShowSettings={() => setSettingsOpen(true)}
+          />
+        </div>
+
+        {/* Phone: panel pills. */}
+        {hasPanels ? (
+          <div className="px-4 lg:hidden">
+            <PanelSwitcher panelId={panelId} onChange={setChosenPanelId} variant="pills" />
+          </div>
+        ) : null}
+
+        {/* Desktop: fleet rail. */}
+        <aside
+          aria-label="Fleet"
+          className="hidden overflow-y-auto border-r border-(--color-hairline) px-3 py-4 lg:block"
+        >
+          <h2 className="sr-only">Panels</h2>
+          <PanelSwitcher panelId={panelId} onChange={setChosenPanelId} variant="rail" />
+          <p className="mt-5 flex items-center gap-2 px-3 text-[12.5px] text-(--color-text-faint)">
+            <Kbd>?</Kbd> keyboard shortcuts
+          </p>
+        </aside>
+
+        <main
+          id={PANEL_CONTENT_ID}
+          role={hasPanels ? "tabpanel" : undefined}
+          aria-labelledby={hasPanels && panelId ? `panel-tab-${panelId}` : undefined}
+          className="contents"
+        >
+          {/* Stage: the preview. Sticky viewfinder on phones. */}
+          <section
+            aria-label="Preview"
+            className="sticky top-[calc(56px+env(safe-area-inset-top))] z-20 bg-(--color-bg)/80 px-4 pt-3 pb-3 backdrop-blur-xl lg:static lg:flex lg:flex-col lg:items-center lg:justify-center-safe lg:overflow-y-auto lg:bg-transparent lg:px-8 lg:py-6 lg:backdrop-blur-none"
           >
-            {/* Section heading plate — instrument-label feel */}
-            <SectionPlate
-              title="simulator"
-              subtitle="wasm · driver-core"
-              className="mb-3"
-            >
-              {/* Global brightness fader — final multiply, alongside
-                * the pause/off transport. */}
-              {panelId.length > 0 ? (
-                <BrightnessControl
-                  panelId={panelId}
-                  brightness={activePanel?.brightness ?? 1}
-                  disabled={activePanelOffline}
-                />
-              ) : null}
-
-              {/* Pause / Live transport button */}
-              {panelId.length > 0 ? (
-                <PlateButton
-                  onClick={() =>
-                    void panels.setPaused.call(
-                      panelId,
-                      !(activePanel?.is_paused ?? false),
-                    )
-                  }
-                  ariaLabel={
-                    activePanel?.is_paused ? "Resume panel" : "Pause panel"
-                  }
-                  title={`last seen ${relativeTime(activePanel?.last_seen, now)} · click to ${activePanel?.is_paused ? "resume" : "pause"}`}
-                  tone={
-                    activePanel?.is_paused
-                      ? "text-(--color-accent) hover:bg-(--color-accent)/20"
-                      : activePanelOffline
-                        ? "text-(--color-danger) hover:bg-(--color-surface-3)"
-                        : "text-(--color-phosphor) hover:bg-(--color-surface-3)"
-                  }
+            {activePanel ? (
+              <div
+                className={[
+                  "flex items-center gap-4 lg:w-full lg:max-w-[min(100%,max(360px,calc(100dvh-440px)))] lg:flex-col lg:items-stretch lg:gap-5",
+                  compactPreview ? "" : "flex-col",
+                ].join(" ")}
+              >
+                <div
+                  className={[
+                    "relative mx-auto shrink-0 transition-[width] duration-300 lg:w-full",
+                    compactPreview ? "w-[132px] lg:w-full" : "w-[min(100%,max(220px,40dvh))]",
+                  ].join(" ")}
                 >
-                  {activePanel?.is_paused || activePanelOffline ? (
-                    <span aria-hidden>
-                      <PixelValue size="sm">
-                        {activePanel?.is_paused ? "▶" : "✕"}
-                      </PixelValue>
-                    </span>
-                  ) : (
-                    <Lamp tone="phosphor" pulse glow={false} />
-                  )}
-                  <span>
-                    {activePanel?.is_paused
-                      ? "paused"
-                      : activePanelOffline
-                        ? "offline"
-                        : "live"}
-                  </span>
-                </PlateButton>
-              ) : null}
-
-              {/* Off / On hardware-power transport. Composes with
-                * pause: "off" short-circuits the driver to a black
-                * frame without losing the panel's mode/config or
-                * queued entries — flip back to resume the same scene.
-                * The consequence lives in the accessible name, not
-                * just the title (tooltips don't exist on touch). */}
-              {panelId.length > 0 ? (
-                <PlateButton
-                  onClick={() =>
-                    void panels.setOff.call(
-                      panelId,
-                      !(activePanel?.is_off ?? false),
-                    )
-                  }
-                  ariaLabel={
-                    activePanel?.is_off
-                      ? "Turn panel on — resumes the current mode"
-                      : "Turn panel off — mode and queue preserved"
-                  }
-                  title={
-                    activePanel?.is_off
-                      ? "click to turn on (resumes current mode)"
-                      : "click to turn off (panel goes dark; mode + queue preserved)"
-                  }
-                  tone={
-                    activePanel?.is_off
-                      ? "text-(--color-danger) hover:bg-(--color-danger)/20"
-                      : activePanelOffline
-                        ? "text-(--color-text-faint) hover:bg-(--color-surface-3)"
-                        : "text-(--color-text-muted) hover:bg-(--color-surface-3) hover:text-(--color-text)"
-                  }
-                >
-                  <PowerIcon aria-hidden className="h-3.5 w-3.5" />
-                  <span>{activePanel?.is_off ? "off" : "on"}</span>
-                </PlateButton>
-              ) : null}
-
-              {/* Format chip — pixel font for the resolution */}
-              <PlateCell className="tabular-nums">
-                <PixelValue size="md">64×64</PixelValue>
-                <span aria-hidden className="text-(--color-border-strong)">
-                  /
-                </span>
-                <PixelValue size="md">rgb888</PixelValue>
-              </PlateCell>
-            </SectionPlate>
-
-            <div className="relative">
-              <CornerBracket pos="tl" size="lg" />
-              <CornerBracket pos="tr" size="lg" />
-              <CornerBracket pos="bl" size="lg" />
-              <CornerBracket pos="br" size="lg" />
-              {hasPanels ? (
-                <MatrixPreview
-                  offline={activePanelOffline}
-                  mode={modeFrame}
-                  isPaused={activePanel?.is_paused ?? false}
-                  isOff={activePanel?.is_off ?? false}
-                  brightness={activePanel?.brightness ?? 1}
-                />
-              ) : (
-                // Same bezel as the live simulator so the frame doesn't
-                // jump when data lands. While the fleet index is still
-                // loading we say so — flashing "no panels registered"
-                // on every cold start read as a broken fleet.
+                  <PreviewStage
+                    scene={scene}
+                    config={activeConfig}
+                    mode={activeMode}
+                    message={message}
+                    color={color}
+                    marqueeSpeed={effectiveMarqueeSpeed}
+                    panel={activePanel}
+                    offline={offline}
+                    ready={configReady}
+                    compact={compactPreview}
+                    corner={compactPreview ? null : shrinkToggle}
+                  />
+                </div>
+                {compactPreview ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-semibold">{meta.label}</p>
+                      <p className="truncate text-[13px] text-(--color-text-dim)">
+                        on {activePanel.name}
+                        {offline ? " · offline" : activePanel.is_off ? " · off" : activePanel.is_paused ? " · paused" : ""}
+                      </p>
+                    </div>
+                    {shrinkToggle}
+                  </div>
+                ) : null}
+                <div className="hidden lg:block">
+                  <PanelControls panel={activePanel} offline={offline} variant="inline" />
+                </div>
+                <div className="hidden border-t border-(--color-hairline) pt-4 lg:block">
+                  <LivePanel
+                    panel={activePanel}
+                    panels={panelsData ?? []}
+                    variant="inline"
+                    onOpenDoodle={openDoodle}
+                    barRef={liveBarRef}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="mx-auto w-[min(100%,max(220px,40dvh))] lg:w-full lg:max-w-[min(100%,calc(100dvh-210px))]">
                 <MatrixFrame>
-                  <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 text-center font-mono uppercase tracking-[0.3em]">
+                  <div className="absolute inset-0 grid place-items-center p-6">
                     {panelsLoading ? (
-                      <>
-                        <span className="animate-pulse text-[11px] text-(--color-text-dim)">
-                          scanning fleet ···
-                        </span>
-                        <span className="text-[9px] text-(--color-text-faint)">
-                          awaiting first telemetry
-                        </span>
-                      </>
+                      <EmptyState variant="dashed" title="Finding your panels…" className="border-none" />
                     ) : (
-                      <>
-                        <span className="text-[11px] text-(--color-text-dim)">
-                          no panels registered
-                        </span>
-                        <span className="text-[9px] text-(--color-text-faint)">
-                          connect a driver to begin
-                        </span>
-                      </>
+                      <EmptyState
+                        variant="dashed"
+                        title="No panels yet"
+                        detail="Connect a driver and it will appear here."
+                        className="border-none"
+                      />
                     )}
                   </div>
                 </MatrixFrame>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
+          </section>
 
-          {/* Side rail: target selector. Ordered above the simulator
-            * on phones — picking the target panel is the first
-            * decision of a session and used to sit below the fold. */}
-          <aside className="order-first flex flex-col gap-4 lg:order-none">
-            <PanelSwitcher panelId={panelId} onChange={setChosenPanelId} />
-          </aside>
-        </section>
+          {/* Inspector. */}
+          <section
+            aria-label="Inspector"
+            onFocus={(e) => {
+              const el = e.target as HTMLElement;
+              const textual =
+                el instanceof HTMLTextAreaElement ||
+                (el instanceof HTMLInputElement && /^(text|search|number|url|email)$/.test(el.type));
+              if (textual && !window.matchMedia("(min-width: 1024px)").matches) setTyping(true);
+            }}
+            onBlur={() => setTyping(false)}
+            className="px-4 pt-4 pb-[calc(112px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-hairline) lg:px-6 lg:pt-6 lg:pb-10"
+          >
+            {activePanel ? (
+              <>
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
+                      {meta.label}
+                    </h2>
+                    <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGalleryOpen(true)}
+                    className={`mt-1 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-(--color-border-strong) bg-(--color-surface-2) px-4 text-[14px] font-semibold text-(--color-text) hover:border-(--color-accent)/60 lg:hidden ${FOCUS_RING}`}
+                  >
+                    <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent-deep)" />
+                    Change
+                  </button>
+                </div>
 
-        {/* ─── mode switcher ─────────────────────────────────────── */}
-        {panelId.length > 0 ? (
-          <ModeSwitcher panelId={panelId} current={activeMode} />
-        ) : null}
+                {offline ? (
+                  <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber-text)">
+                    {activePanel.name} is offline. Changes are saved and apply when it reconnects.
+                  </p>
+                ) : activeMode !== "text" ? (
+                  <p className="mb-4 flex items-center gap-2 text-[12.5px] text-(--color-text-faint)">
+                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-(--color-phosphor)" />
+                    Edits go live on {activePanel.name} as you make them.
+                  </p>
+                ) : null}
 
-        {/* ─── per-mode bottom half ──────────────────────────────── */}
-        {/* Tabpanel for the ModeSwitcher tabs (aria-controls →
-          * MODE_CONTENT_ID). Composers remount per panel:mode via the
-          * key — paint's bitmap/undo stacks, upload errors, and other
-          * instance state must not survive a target switch. */}
-        <div
-          id={MODE_CONTENT_ID}
-          role="tabpanel"
-          aria-labelledby={
-            hasPanels && panelId ? `mode-tab-${activeMode}` : undefined
-          }
-          aria-label={hasPanels && panelId ? undefined : "Composer"}
-          className="flex flex-1 flex-col"
-        >
-          {activeMode === "text" ? (
-            // Text mode is special — it pairs the composer with the live
-            // entries queue, side by side on lg+. Other modes are
-            // single-pane composers and route through SCENES[mode].Composer.
-            <div className="grid flex-1 gap-6 lg:grid-cols-[1fr_1fr]">
-              <Composer
-                key={`${panelId}:text`}
-                message={message}
-                onMessageChange={(s) => {
-                  // Editing the payload clears a stale transmit failure.
-                  if (submitError) setSubmitError(false);
-                  setMessage(s);
-                }}
-                color={color}
-                onColorChange={setColor}
-                effects={effects}
-                onEffectsChange={setEffects}
-                onSubmit={handleSubmit}
-                disabled={!isSubmittable}
-                transmitFailed={submitError}
-              />
-              <section
-                className="flex min-h-0 flex-col gap-3"
-                aria-label="Messages"
-              >
-                <SectionPlate title="queue">
-                  <PlateCell>
-                    <span>top 7 on-air · drag to reorder</span>
-                  </PlateCell>
-                </SectionPlate>
-                <EntriesList />
-              </section>
-            </div>
-          ) : (
-            <frame.Composer
-              key={`${panelId}:${activeMode}`}
-              panelId={panelId}
-              config={activeConfig}
-            />
-          )}
-        </div>
+                {/* Desktop tabs: Settings | Modes. */}
+                <div
+                  role="tablist"
+                  aria-label="Inspector"
+                  className="mb-5 hidden gap-2 lg:flex"
+                >
+                  {(["settings", "modes"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      role="tab"
+                      type="button"
+                      id={`inspector-tab-${tab}`}
+                      aria-selected={inspectorTab === tab}
+                      aria-controls={`inspector-panel-${tab}`}
+                      tabIndex={inspectorTab === tab ? 0 : -1}
+                      onClick={() => setInspectorTab(tab)}
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                          const next = tab === "settings" ? "modes" : "settings";
+                          setInspectorTab(next);
+                          document.getElementById(`inspector-tab-${next}`)?.focus();
+                        }
+                      }}
+                      className={[
+                        "pg-option",
+                        FOCUS_RING,
+                      ].join(" ")}
+                    >
+                      {tab === "settings" ? "Settings" : "All modes"}
+                    </button>
+                  ))}
+                </div>
 
-        <StatusBar
-          panelName={activePanel?.name ?? null}
-          panelMode={activeMode}
-          driverVersion={activePanel?.driver_version ?? null}
-          isPanelPaused={activePanel?.is_paused ?? false}
-          isPanelOff={activePanel?.is_off ?? false}
-          lastSeen={activePanel?.last_seen ?? null}
-          panelId={panelId}
-          now={now}
-        />
+                <div
+                  id="inspector-panel-settings"
+                  role="tabpanel"
+                  aria-labelledby="inspector-tab-settings"
+                  className={inspectorTab === "settings" ? "" : "lg:hidden"}
+                >
+                  {settings}
+                </div>
+                <div
+                  id="inspector-panel-modes"
+                  role="tabpanel"
+                  aria-labelledby="inspector-tab-modes"
+                  className={inspectorTab === "modes" ? "hidden lg:block" : "hidden"}
+                >
+                  {inspectorTab === "modes" ? gallery({ columns: "grid-cols-2 xl:grid-cols-3" }) : null}
+                </div>
+              </>
+            ) : null}
+          </section>
+        </main>
       </div>
+
+      {activePanel ? (
+        <PanelControls
+          panel={activePanel}
+          offline={offline}
+          variant="dock"
+          onOpenModes={() => setGalleryOpen(true)}
+          onOpenLive={() => setLiveOpen(true)}
+        />
+      ) : null}
+
+      {activePanel ? (
+        <>
+          <Sheet
+            open={liveOpen}
+            onClose={() => setLiveOpen(false)}
+            title="React"
+            description={`Plays on ${activePanel.name} for a few seconds, over whatever is showing.`}
+          >
+            <LivePanel
+              panel={activePanel}
+              panels={panelsData ?? []}
+              variant="sheet"
+              onOpenDoodle={openDoodle}
+            />
+          </Sheet>
+          <DoodleSheet
+            open={doodleOpen}
+            onClose={() => setDoodleOpen(false)}
+            panel={activePanel}
+            onSave={(cfg) =>
+              switchTo("paint", {
+                config: cfg,
+                force: true,
+                successMessage: `Saved to ${activePanel.name} as a painting.`,
+              })
+            }
+          />
+        </>
+      ) : null}
+
+      <Sheet
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        title="Choose a mode"
+        description={activePanel ? `Tap one to show it on ${activePanel.name}.` : undefined}
+        size="full"
+      >
+        {galleryOpen ? gallery({ columns: "grid-cols-2 sm:grid-cols-3" }) : null}
+      </Sheet>
+
+      <Sheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard shortcuts">
+        <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 pb-2 text-[14px]">
+          {[
+            ["/", "Search modes"],
+            ["M / S", "Modes / Settings tab"],
+            ["1 – 9", "Jump to panel"],
+            ["R", "Reactions (then 1 – 7 to send one)"],
+            ["D", "Doodle live on the panel"],
+            ["[ ]", "Previous / next panel"],
+            ["↵", "Send the message (in the message field)"],
+            ["Esc", "Close a sheet or clear search"],
+            ["?", "This list"],
+          ].map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="justify-self-start">
+                <Kbd>{k}</Kbd>
+              </dt>
+              <dd className="text-(--color-text-muted)">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Sheet>
+
+      <AppearanceSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <Toaster />
     </PanelContext.Provider>
   );
 }

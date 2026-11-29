@@ -3,9 +3,9 @@
 import { MicroLabel } from "./ui";
 
 /**
- * Labeled control row: `:: label` (plus optional faint hint line) on
- * the left, the control on the right. Promoted from clock.tsx's
- * private Row — life and shapes re-implemented the same layout.
+ * Labeled control row: label (plus optional hint) on the left, the
+ * control on the right. Wraps under the label on narrow screens so a
+ * wide segmented control never forces horizontal overflow at 360px.
  */
 export function ControlRow({
   label,
@@ -17,16 +17,16 @@ export function ControlRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <span className="flex min-w-0 flex-col gap-0.5">
         <MicroLabel>{label}</MicroLabel>
         {hint ? (
-          <span className="font-mono text-[9px] tracking-wide text-(--color-text-faint)">
+          <span className="text-[12px] text-(--color-text-faint) first-letter:uppercase">
             {hint}
           </span>
         ) : null}
       </span>
-      <div className="flex shrink-0 items-center">{children}</div>
+      <div className="flex max-w-full min-w-0 items-center">{children}</div>
     </div>
   );
 }

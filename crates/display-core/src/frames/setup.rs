@@ -129,7 +129,9 @@ where
     }
     // Marquee: 1px every 4 frames, looping with canvas-width gap.
     let cycle = text_w + canvas_w;
-    let raw = ((step as i32) / 4) % cycle;
+    // Reduce in usize: `step as i32` goes negative past 2^31 steps.
+    #[allow(clippy::cast_sign_loss)]
+    let raw = ((step / 4) % cycle as usize) as i32;
     let x = if raw < text_w { -raw } else { -raw + cycle };
     Text::new(text, Point::new(x, y), style).draw(canvas)?;
     Ok(())

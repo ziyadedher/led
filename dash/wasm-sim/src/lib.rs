@@ -2,7 +2,12 @@
 //! [`Renderer::tick`] each rAF; tick returns RGBA bytes the JS side
 //! paints onto a 64×64 ImageData.
 
-use display_core::{render_with_sims, Scene, SimHost};
+use std::sync::Arc;
+
+use display_core::{
+    overlay::{ActiveOverlay, DoodleLayer, OverlayEvent},
+    render_with_sims, LocalTime, Mode, Scene, SimHost,
+};
 use embedded_graphics::{
     pixelcolor::Rgb888, prelude::*, draw_target::DrawTarget, geometry::Size,
 };
@@ -30,6 +35,11 @@ pub struct Renderer {
     /// Persistent state for simulation modes — the SAME display-core
     /// code the Pi driver runs, so the preview needs no TS reimpl.
     sims: SimHost,
+    /// Reaction playing over the scene, and the rAF time it started
+    /// (`None` until the first tick after it was triggered).
+    overlay: Option<(OverlayEvent, Option<f64>)>,
+    /// Live doodle layer pushed by the dash (RGB, black = clear).
+    doodle: Option<DoodleLayer>,
 }
 
 #[wasm_bindgen]
@@ -46,7 +56,34 @@ impl Renderer {
             step_acc: 0.0,
             last_ms: None,
             sims: SimHost::default(),
+            overlay: None,
+            doodle: None,
         }
+    }
+
+    /// Start a reaction overlay (`display_core::overlay::OverlayEvent`
+    /// JSON — the same payload broadcast to the panel). Replaces any
+    /// overlay already playing. Returns its length in milliseconds so
+    /// the caller knows how long to keep the render loop running.
+    #[wasm_bindgen(js_name = triggerOverlay)]
+    pub fn trigger_overlay(&mut self, json: &str) -> Result<f64, JsError> {
+        let event: OverlayEvent =
+            serde_json::from_str(json).map_err(|e| JsError::new(&format!("overlay parse: {e}")))?;
+        let event = event.sanitized();
+        let ms = f64::from(event.duration_steps()) * (1000.0 / 60.0);
+        self.overlay = Some((event, None));
+        Ok(ms)
+    }
+
+    /// Replace the doodle layer: 64×64×3 RGB bytes (black =
+    /// transparent) at `alpha` 0–255. An empty slice or zero alpha
+    /// hides it.
+    #[wasm_bindgen(js_name = setDoodle)]
+    pub fn set_doodle(&mut self, rgb: &[u8], alpha: u8) {
+        self.doodle = (alpha > 0 && rgb.len() == 64 * 64 * 3).then(|| DoodleLayer {
+            px: Arc::new(rgb.to_vec()),
+            alpha,
+        });
     }
 
     /// Replace the renderable state (entries + panel scroll/pause/flash).
@@ -57,6 +94,27 @@ impl Renderer {
         self.scene =
             serde_json::from_str(json).map_err(|e| JsError::new(&format!("frame parse: {e}")))?;
         Ok(())
+    }
+
+    /// Patch the injected local wall-clock time of the active scene
+    /// without a JSON round-trip. The time-of-day scenes (tetris,
+    /// aquarium, city) read `now` — tetris animates its drop sequence
+    /// off `millis` — so call this every frame, before `tick`, with
+    /// the browser's local `Date` (hours/minutes/seconds/ms). A no-op
+    /// for other modes, and while the panel is paused/off (the frame
+    /// freezes, mirroring the driver's freeze-on-pause).
+    #[wasm_bindgen(js_name = setLocalTime)]
+    pub fn set_local_time(&mut self, hour: u8, minute: u8, second: u8, millis: u16) {
+        if self.scene.panel.is_paused || self.scene.panel.is_off {
+            return;
+        }
+        let now = LocalTime { hour, minute, second, millis };
+        match &mut self.scene.mode {
+            Mode::Tetris(t) => t.now = now,
+            Mode::Aquarium(a) => a.now = now,
+            Mode::City(c) => c.now = now,
+            _ => {}
+        }
     }
 
     /// Render the current frame into the pixel buffer and return the
@@ -80,6 +138,22 @@ impl Renderer {
             self.step_acc += dt * (60.0 / 1000.0);
         }
         let step = self.step_acc as usize;
+
+        // Overlays age in wall time, independent of pause (as on the
+        // panel), and vanish while the panel is off.
+        let overlay = match &mut self.overlay {
+            Some((event, start)) if !self.scene.panel.is_off => {
+                let t0 = *start.get_or_insert(now_ms);
+                let age = ((now_ms - t0).max(0.0) * (60.0 / 1000.0)) as u32;
+                Some(ActiveOverlay { event: event.clone(), age })
+            }
+            _ => None,
+        };
+        if overlay.as_ref().is_some_and(ActiveOverlay::finished) || self.scene.panel.is_off {
+            self.overlay = None;
+        }
+        self.scene.panel.overlay = overlay.filter(|o| !o.finished());
+        self.scene.panel.doodle.clone_from(&self.doodle);
 
         let mut target = PixelBuffer {
             width: self.width,

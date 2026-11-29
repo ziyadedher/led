@@ -1,11 +1,82 @@
 import { createClient } from "@supabase/supabase-js";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import useSWR, { mutate as globalMutate, useSWRConfig } from "swr";
 
 import { Database } from "@/types/supabase";
 import { rememberModeConfig } from "@/utils/modeConfigCache";
 
 type PanelRow = Database["public"]["Tables"]["panels"]["Row"];
+
+/**
+ * The light panel index the whole dash subscribes to. Deliberately
+ * EXCLUDES `mode_config` (image/gif/paint rows carry multi-MB bitmaps)
+ * and `flash`: the index is refetched on polls, focus and realtime
+ * changes, so it must stay a few hundred bytes per panel. The active
+ * panel's config is fetched separately and only when it moved (see
+ * `panels.config`).
+ */
+export type PanelIndexRow = Omit<
+  PanelRow,
+  "mode_config" | "flash" | "created_at"
+> & {
+  /** Present once migration 20261128000001 is applied. */
+  config_updated_at?: string | null;
+};
+const PANEL_INDEX_COLUMNS =
+  "id,name,description,mode,is_paused,is_off,brightness,scroll,last_seen,last_updated,driver_version";
+
+/**
+ * Cached config of ONE panel plus the `last_updated` it is known-true
+ * for, the `mode` it belongs to, and (once migration 20261128000001 is
+ * applied) the row's `config_updated_at`. `cfgAt` is what lets a
+ * foreign brightness/pause/entry write — which moves `last_updated`
+ * but not the config — skip re-downloading a multi-MB mode_config.
+ */
+export type PanelConfigCache = {
+  config: PanelRow["mode_config"];
+  at: string;
+  mode?: string;
+  cfgAt?: string | null;
+};
+const configKey = (panelId: string) => `/panel-config/${panelId}`;
+
+/**
+ * Whether `panels.config_updated_at` exists. The column comes from a
+ * migration that may not be applied yet; until it is, selecting it
+ * fails with PostgREST 400 / Postgres 42703 and we fall back to
+ * `last_updated`-only staleness. A negative answer is re-checked after
+ * a while so applying the migration takes effect without a reload.
+ */
+let configStampColumn: { ok: boolean; at: number } | null = null;
+const CONFIG_STAMP_RECHECK_MS = 10 * 60_000;
+const isMissingConfigStamp = (err: unknown) => {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return (
+    e?.code === "42703" ||
+    (typeof e?.message === "string" && e.message.includes("config_updated_at"))
+  );
+};
+async function withConfigStamp<T>(run: (extraColumns: string) => Promise<T>): Promise<T> {
+  const known = configStampColumn;
+  const tryColumn =
+    known == null || known.ok || Date.now() - known.at > CONFIG_STAMP_RECHECK_MS;
+  if (tryColumn) {
+    try {
+      const result = await run(",config_updated_at");
+      configStampColumn = { ok: true, at: Date.now() };
+      return result;
+    } catch (err) {
+      if (!isMissingConfigStamp(err)) throw err;
+      configStampColumn = { ok: false, at: Date.now() };
+    }
+  }
+  return run("");
+}
+
+const ts = (iso: string | null | undefined) => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? 0 : t;
+};
 
 type TextEntryOptions = {
   color:
@@ -33,6 +104,14 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 }
 
 const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/**
+ * The shared client, for Realtime Broadcast (reactions / doodles in
+ * `utils/live.ts`). Broadcast never touches Postgres, so it doesn't
+ * belong behind the table actions below.
+ */
+export const realtimeClient = supabase;
+export const SUPABASE_REST = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
 
 // Only the one column: the full row can be megabytes of mode_config.
 const getPanelScroll = async (id: string) => {
@@ -71,12 +150,42 @@ type EntriesCache = { entries: TextEntryItem[] };
 const entriesKey = (panelId: string) => `/entries/${panelId}`;
 
 const updatePanelLastUpdated = async (panelId: string) => {
+  const last_updated = new Date().toISOString();
+  // Patch the local index + config stamp first so the realtime echo of
+  // this bump reads as "already known" and triggers no refetch.
+  touchLocal(panelId, { last_updated });
   await supabase
     .from("panels")
-    .update({ last_updated: new Date().toISOString() })
+    .update({ last_updated })
     .eq("id", panelId)
     .throwOnError();
 };
+
+/**
+ * Splice a small patch into the cached index row for `panelId` and, if
+ * it moves `last_updated` without changing the config, advance the
+ * cached config's `at` stamp to match. Otherwise the config hook would
+ * see the index as "newer" and re-download the (possibly multi-MB)
+ * mode_config after a brightness tweak.
+ */
+function touchLocal(panelId: string, patch: Partial<PanelIndexRow>) {
+  void globalMutate(
+    "/panels",
+    (cur?: PanelIndexRow[]) =>
+      cur ? cur.map((p) => (p.id === panelId ? { ...p, ...patch } : p)) : cur,
+    { revalidate: false },
+  );
+  if (patch.last_updated) bumpConfigStamp(panelId, patch.last_updated);
+}
+
+function bumpConfigStamp(panelId: string, at: string) {
+  void globalMutate(
+    configKey(panelId),
+    (cur?: PanelConfigCache) =>
+      cur && ts(cur.at) < ts(at) ? { ...cur, at } : cur,
+    { revalidate: false },
+  );
+}
 
 // Realtime pushes invalidations to SWR, so polling is only a fallback
 // for a missed websocket message. When the channel is live we poll
@@ -117,6 +226,7 @@ export const useRealtimeRevalidation = (): RealtimeStatus => {
 
   useEffect(() => {
     realtimeLive = false;
+    let wasDown = false;
     const channel = supabase
       .channel(`led-dash-realtime-${channelId}`)
       .on(
@@ -134,9 +244,17 @@ export const useRealtimeRevalidation = (): RealtimeStatus => {
             let heartbeatOnly = false;
             void mutate(
               "/panels",
-              (cur?: PanelRow[]) => {
+              (cur?: PanelIndexRow[]) => {
                 const prev = cur?.find((p) => p.id === row.id);
-                if (!prev || !row.last_updated || prev.last_updated !== row.last_updated) {
+                // Compare as instants, not strings: our optimistic
+                // stamps are `toISOString()` ("…Z") while Postgres
+                // echoes "…+00:00", so a string compare misread every
+                // echo of our own write as a foreign change.
+                if (
+                  !prev ||
+                  !row.last_updated ||
+                  ts(prev.last_updated) !== ts(row.last_updated)
+                ) {
                   return cur;
                 }
                 heartbeatOnly = true;
@@ -197,9 +315,21 @@ export const useRealtimeRevalidation = (): RealtimeStatus => {
       )
       .subscribe((s) => {
         if (s === "SUBSCRIBED") {
+          // Catch up on anything missed while the socket was down
+          // (phones drop it whenever the tab is backgrounded). Only the
+          // LIGHT keys: the index and the queues. The config hook
+          // re-pulls a bitmap only if the index says it moved.
+          if (wasDown) {
+            void mutate("/panels");
+            void mutate(
+              (key) => typeof key === "string" && key.startsWith("/entries/"),
+            );
+          }
+          wasDown = false;
           realtimeLive = true;
           setStatus("live");
         } else if (s === "CLOSED" || s === "CHANNEL_ERROR" || s === "TIMED_OUT") {
+          wasDown = true;
           realtimeLive = false;
           setStatus("down");
         } else {
@@ -239,6 +369,12 @@ export type PanelMode =
   | "fluid"
   | "sand"
   | "swarm"
+  | "tetris"
+  | "fireworks"
+  | "aquarium"
+  | "city"
+  | "maze"
+  | "sort"
   | "test";
 
 /**
@@ -261,24 +397,27 @@ let panelWriteChain: Promise<unknown> = Promise.resolve();
 
 const patchPanelOptimistic = (
   panelId: string,
-  patch: Partial<PanelRow>,
+  patch: Partial<PanelIndexRow>,
   write: () => Promise<void>,
 ): Promise<void> => {
   // Leave an unpopulated cache alone — committing a fabricated []
   // would render "no panels registered" until the next revalidation.
-  const apply = (cur?: PanelRow[]) =>
+  const apply = (cur?: PanelIndexRow[]) =>
     cur ? cur.map((p) => (p.id === panelId ? { ...p, ...patch } : p)) : cur;
+  // A patch that moves last_updated must also advance the config
+  // stamp, or the config hook would re-download mode_config.
+  if (patch.last_updated) bumpConfigStamp(panelId, patch.last_updated);
   const run = async () => {
     await globalMutate(
       "/panels",
-      async (cur?: PanelRow[]) => {
+      async (cur?: PanelIndexRow[]) => {
         await write();
         return apply(cur);
       },
       {
         // Patch the DISPLAYED data, not the committed snapshot — the
         // displayed value carries any still-pending optimistic state.
-        optimisticData: (cur?: PanelRow[], displayed?: PanelRow[]) =>
+        optimisticData: (cur?: PanelIndexRow[], displayed?: PanelIndexRow[]) =>
           apply(displayed ?? cur) ?? [],
         rollbackOnError: true,
         // The realtime echo revalidates with the authoritative row.
@@ -295,16 +434,111 @@ const patchPanelOptimistic = (
 
 export const panels = {
   get: {
-    call: async () => {
-      const { data, error } = await supabase
-        .from("panels")
-        .select("*")
-        .order("name", { ascending: true })
-        .throwOnError();
-      if (data === null || error) throw error;
-      return data;
-    },
+    call: async () =>
+      withConfigStamp(async (extra) => {
+        const { data } = await supabase
+          .from("panels")
+          .select(`${PANEL_INDEX_COLUMNS}${extra}`)
+          .order("name", { ascending: true })
+          .throwOnError();
+        if (data === null) throw new Error("panel index unavailable");
+        return data as unknown as PanelIndexRow[];
+      }),
     useSWR: () => useSWRFactory("/panels", panels.get.call),
+  },
+
+  /**
+   * mode_config of ONE panel (the selected one), downloaded only when
+   * the light index says that panel's config moved past what we hold.
+   * Never polled and never refetched on focus/reconnect: the multi-MB
+   * bitmap columns are exactly what the egress fixes keep off the wire.
+   *
+   * "Moved" means `config_updated_at` (or `mode`) changed; without that
+   * column, any newer `last_updated` counts. Each new index stamp
+   * triggers at most ONE refetch — failures are left to SWR's
+   * exponential error retry, never re-fired in a loop.
+   *
+   * `ready` is true once a config for the panel's CURRENT mode is held;
+   * it stays true while a newer config is being pulled, so a mounted
+   * editor keeps its local state (crop, undo, mid-drag) through a
+   * foreign write. `fresh` additionally means nothing newer is pending.
+   */
+  config: {
+    call: async (panelId: string): Promise<PanelConfigCache> =>
+      withConfigStamp(async (extra) => {
+        const { data } = await supabase
+          .from("panels")
+          .select(`mode,mode_config,last_updated${extra}`)
+          .eq("id", panelId)
+          .maybeSingle()
+          .throwOnError();
+        if (data === null) throw new Error(`panel ${panelId} not found`);
+        const row = data as unknown as {
+          mode: string;
+          mode_config: PanelRow["mode_config"];
+          last_updated: string;
+          config_updated_at?: string | null;
+        };
+        return {
+          config: row.mode_config,
+          at: row.last_updated,
+          mode: row.mode,
+          cfgAt: row.config_updated_at ?? null,
+        };
+      }),
+    useSWR: (panelId: string, index: PanelIndexRow | undefined) => {
+      const swr = useSWR(
+        panelId ? configKey(panelId) : null,
+        () => panels.config.call(panelId),
+        {
+          refreshInterval: 0,
+          revalidateOnFocus: false,
+          revalidateOnReconnect: false,
+          revalidateIfStale: false,
+          dedupingInterval: 2_000,
+        },
+      );
+      const { data, mutate } = swr;
+      const idxAt = index?.last_updated;
+      const idxCfg = index?.config_updated_at ?? null;
+      const idxMode = index?.mode;
+      const newer = data != null && idxAt != null && ts(idxAt) > ts(data.at);
+      const modeMoved = data?.mode != null && idxMode != null && data.mode !== idxMode;
+      const configMoved =
+        newer &&
+        (idxCfg == null || data.cfgAt == null || idxCfg !== data.cfgAt || modeMoved);
+
+      // Refetch once per new index stamp.
+      const requested = useRef<string | null>(null);
+      useEffect(() => {
+        if (!configMoved || !idxAt) return;
+        const stamp = `${panelId}@${idxAt}`;
+        if (requested.current === stamp) return;
+        requested.current = stamp;
+        void mutate();
+      }, [configMoved, idxAt, panelId, mutate]);
+
+      // Adopt index stamps that don't change the config, so later
+      // comparisons start from the newest known row.
+      useEffect(() => {
+        if (!data || !idxAt || idxCfg == null) return;
+        if (newer && !configMoved) {
+          // A small-column write (brightness, pause, entries…).
+          void mutate({ ...data, at: idxAt }, { revalidate: false });
+        } else if (ts(idxAt) === ts(data.at) && data.cfgAt !== idxCfg && !modeMoved) {
+          // The echo of our own config write: same row version.
+          void mutate({ ...data, cfgAt: idxCfg }, { revalidate: false });
+        }
+      }, [data, idxAt, idxCfg, newer, configMoved, modeMoved, mutate]);
+
+      return {
+        data,
+        error: swr.error as unknown,
+        isLoading: swr.isLoading,
+        ready: data != null && !modeMoved,
+        fresh: data != null && !configMoved && !modeMoved,
+      };
+    },
   },
 
   setMode: {
@@ -320,15 +554,23 @@ export const panels = {
       // same timestamp the row gets, so the cache's newest-wins
       // arbitration agrees with last_updated.
       rememberModeConfig(panelId, mode, modeConfig, Date.parse(last_updated));
-      await patchPanelOptimistic(
-        panelId,
-        {
-          mode,
-          mode_config:
-            modeConfig as Database["public"]["Tables"]["panels"]["Row"]["mode_config"],
-          last_updated,
-        },
-        async () => {
+      // Optimistic config: the editor and preview flip instantly, and
+      // the stamp matches the index patch below so the realtime echo of
+      // our own write never triggers a config re-download.
+      void globalMutate(
+        configKey(panelId),
+        (cur?: PanelConfigCache) =>
+          ({
+            config: modeConfig as PanelRow["mode_config"],
+            at: last_updated,
+            mode,
+            // Unknown until the echo; the hook adopts it then.
+            cfgAt: cur?.cfgAt ?? null,
+          }) satisfies PanelConfigCache,
+        { revalidate: false },
+      );
+      try {
+        await patchPanelOptimistic(panelId, { mode, last_updated }, async () => {
           await supabase
             .from("panels")
             .update({
@@ -339,8 +581,13 @@ export const panels = {
             })
             .eq("id", panelId)
             .throwOnError();
-        },
-      );
+        });
+      } catch (err) {
+        // The index rolled back; re-pull the authoritative config (rare
+        // path: a failed write) so the editor doesn't show a phantom.
+        void globalMutate(configKey(panelId));
+        throw err;
+      }
     },
   },
 
@@ -369,26 +616,35 @@ export const panels = {
         .eq("id", panelId)
         .eq("mode", mode)
         .throwOnError();
-      // Patch the cache only after the guarded write succeeds — we
+      // Patch the caches only after the guarded write succeeds — we
       // can't know client-side whether the mode guard matched. An
       // unpopulated cache is left alone (don't fabricate a fleet).
-      void globalMutate(
+      let matched = false;
+      await globalMutate(
         "/panels",
-        (cur?: PanelRow[]) =>
+        (cur?: PanelIndexRow[]) =>
           cur
-            ? cur.map((p) =>
-                p.id === panelId && p.mode === mode
-                  ? {
-                      ...p,
-                      mode_config:
-                        modeConfig as Database["public"]["Tables"]["panels"]["Row"]["mode_config"],
-                      last_updated,
-                    }
-                  : p,
-              )
+            ? cur.map((p) => {
+                if (p.id !== panelId || p.mode !== mode) return p;
+                matched = true;
+                return { ...p, last_updated };
+              })
             : cur,
         { revalidate: false },
       );
+      if (matched) {
+        void globalMutate(
+          configKey(panelId),
+          (cur?: PanelConfigCache) =>
+            ({
+              config: modeConfig as PanelRow["mode_config"],
+              at: last_updated,
+              mode,
+              cfgAt: cur?.cfgAt ?? null,
+            }) satisfies PanelConfigCache,
+          { revalidate: false },
+        );
+      }
     },
   },
 

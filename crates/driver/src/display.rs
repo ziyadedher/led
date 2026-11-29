@@ -1,10 +1,13 @@
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, Timelike};
 use chrono_tz::Tz;
 use display_core::{
+    aquarium::AquariumSceneConfig,
     boot::BootScene,
+    city::CitySceneConfig,
     clock::{ClockSceneConfig, ClockTime},
     gif::GifScene,
     image::ImageScene,
@@ -14,14 +17,16 @@ use display_core::{
     shapes::ShapesScene,
     sky::{SkySceneConfig, SkyTime},
     test::TestScene,
+    tetris::TetrisSceneConfig,
     text::TextScene,
-    Scene, Mode, PanelState, SimHost,
+    LocalTime, Scene, Mode, PanelState, SimHost,
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::path::Path;
 
+use crate::live::{LiveEvent, LiveLayers};
 use crate::sink::{MatrixSink, PixelBuffer};
 use crate::state::State;
 use crate::telemetry::Metrics;
@@ -67,6 +72,12 @@ pub struct Panel {
     /// jsonb; per-mode helpers parse the relevant subset.
     #[serde(default)]
     pub mode_config: JsonValue,
+    /// Server-maintained timestamp of the last `mode_config` change
+    /// (migration 20261128000001; absent before it is applied). Lets
+    /// sync skip re-downloading an unchanged multi-MB config when only
+    /// small columns (pause, brightness, ...) moved `last_updated`.
+    #[serde(default, skip_serializing)]
+    pub config_updated_at: Option<String>,
     /// Final brightness multiplier in [0, 1] applied to every pixel.
     /// Defaults to full for rows predating the column.
     #[serde(default = "default_brightness")]
@@ -89,6 +100,7 @@ impl Default for Panel {
             last_updated: String::new(),
             mode: String::new(),
             mode_config: JsonValue::default(),
+            config_updated_at: None,
             brightness: 1.0,
         }
     }
@@ -138,60 +150,232 @@ impl StepClock {
     }
 }
 
-pub async fn drive(
+/// Everything a rendered frame is a function of. When it hasn't
+/// changed since the last render, the pixels wouldn't either, so the
+/// loop re-presents the previous buffer instead of re-rendering.
+///
+/// The loop runs at the sink's pace (~100-120 Hz on the BCM panel)
+/// while `step` only advances 60 times a second, and static modes
+/// (image, paint, paused, off, clock between seconds) don't change at
+/// all — so this skips roughly half the renders of animated modes and
+/// nearly all of them for static ones.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct FrameKey {
+    /// Scene clock (frozen while paused/off).
+    step: usize,
+    /// Bumped by sync on every state write (mode, config, entries,
+    /// pause, brightness, flash, ...).
+    state_version: u64,
+    /// Wall-clock second, for the time-injected modes (clock, pong,
+    /// sky) whose `now` is sampled in `build_mode`.
+    unix_second: u64,
+    /// Bumped whenever the wifi-setup marker changes.
+    setup_generation: u64,
+    /// Reaction age / doodle revision / doodle alpha (see
+    /// [`crate::live::LiveFrame::key`]); constant while idle.
+    live: (u32, u64, u8),
+}
+
+/// While off, the panel shows black and nothing animates, so there's
+/// no point spinning the loop (each BCM present is a full panel scan,
+/// which busy-waits the single core). Throttling to ~20 presents a
+/// second keeps the panel refreshed (black) at a fraction of the CPU;
+/// turning back on is picked up within this delay.
+const OFF_PRESENT_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Run the render loop forever on the calling thread. Blocking by
+/// design: run it on a dedicated OS thread (see `main.rs`), not an
+/// async worker — on the single-core Zero W it would otherwise
+/// monopolize the runtime's only worker.
+pub fn drive(
     mut sink: Box<dyn MatrixSink>,
-    state: Arc<RwLock<State>>,
-    metrics: Arc<Metrics>,
+    state: &RwLock<State>,
+    metrics: &Metrics,
+    live_rx: &std::sync::mpsc::Receiver<LiveEvent>,
 ) -> anyhow::Result<()> {
     tracing::info!("Initializing display...");
     let (width, height) = sink.dimensions();
     let mut buffer = PixelBuffer::new(width, height);
 
     let mut clock = StepClock::new();
-    let mut life_state: Option<LifeState> = None;
-    // Persistent state for the simulation modes (physarum, rd, fluid,
-    // sand, swarm) — display-core owns the stepping; we just keep the
-    // host alive across frames.
-    let mut sims = SimHost::default();
-    let mut config_cache = ConfigCache::default();
-    // Most recent clock sample. Frozen while the panel is paused so
-    // the displayed time doesn't advance even though render() is
-    // still running.
-    let mut last_clock_now: Option<ClockTime> = None;
+    let mut frame = FrameState::default();
+    let mut setup = SetupMarker::default();
+    let mut last_key: Option<FrameKey> = None;
+    // State version whose render panicked. Rendering it again would
+    // panic again every frame (each time running the panic hook), so
+    // the panel shows black until sync delivers a different state.
+    let mut quarantined: Option<u64> = None;
+    let mut last_fps_report = Instant::now();
+    let mut live = LiveLayers::default();
     loop {
         let frame_started = Instant::now();
+        setup.refresh();
 
         // Hold the read lock only long enough to build the frame input;
-        // cache covers the heavy parse path.
-        let (mode, panel_state, step) = {
+        // the prepared-config Arc covers the heavy parse path.
+        let built = {
             let snapshot = state.read();
+            let layers = live.poll(live_rx, snapshot.panel.is_off, frame_started);
             let panel_state = PanelState {
                 is_paused: snapshot.panel.is_paused,
                 is_off: snapshot.panel.is_off,
                 flash: snapshot.panel.flash.clone(),
                 brightness: snapshot.panel.brightness,
+                overlay: layers.overlay,
+                doodle: layers.doodle,
             };
             let step = clock.tick(panel_state.is_paused || panel_state.is_off);
-            let mode = build_mode(
-                &snapshot,
+            let key = FrameKey {
                 step,
-                &mut life_state,
-                &mut config_cache,
-                &mut last_clock_now,
-            );
-            (mode, panel_state, step)
+                state_version: snapshot.version,
+                unix_second: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                setup_generation: setup.generation,
+                live: layers.key,
+            };
+            if last_key == Some(key) {
+                None
+            } else {
+                last_key = Some(key);
+                let mode = if quarantined == Some(snapshot.version) {
+                    Ok(None)
+                } else {
+                    catch_unwind(AssertUnwindSafe(|| {
+                        frame.build_mode(&snapshot, step, setup.scene.as_ref())
+                    }))
+                    .map(Some)
+                };
+                Some((mode, panel_state, step, snapshot.version, snapshot.panel.mode.clone()))
+            }
         };
-        let frame = Scene { mode, panel: panel_state };
 
-        // PixelBuffer's DrawTarget impl is Infallible — `render`
-        // can't fail here, so unwrap is fine.
-        display_core::render_with_sims(&frame, step, &mut sims, &mut buffer)
-            .expect("infallible draw target");
+        let is_off = if let Some((mode, panel_state, step, version, mode_name)) = built {
+            let is_off = panel_state.is_off;
+            let render_started = Instant::now();
+            let panicked = match mode {
+                Ok(Some(mode)) => {
+                    let scene = Scene { mode, panel: panel_state };
+                    catch_unwind(AssertUnwindSafe(|| {
+                        display_core::render_with_sims(&scene, step, &mut frame.sims, &mut buffer)
+                    }))
+                    .is_err()
+                }
+                // Quarantined: the buffer already holds black.
+                Ok(None) => false,
+                Err(_) => true,
+            };
+            if panicked {
+                quarantined = Some(version);
+                frame.recover_from_panic(&mut buffer, &mode_name, version);
+            }
+            buffer.mark_repainted();
+            metrics.render_time_ms.record(
+                render_started.elapsed().as_secs_f64() * 1000.0,
+                &[opentelemetry::KeyValue::new("mode", mode_name)],
+            );
+            is_off
+        } else {
+            state.read().panel.is_off
+        };
 
+        let present_started = Instant::now();
         sink.present(&buffer)?;
+        metrics
+            .present_time_ms
+            .record(present_started.elapsed().as_secs_f64() * 1000.0, &[]);
         metrics
             .frame_time_ms
             .record(frame_started.elapsed().as_secs_f64() * 1000.0, &[]);
+        if last_fps_report.elapsed() >= Duration::from_secs(10) {
+            last_fps_report = Instant::now();
+            if let Some(fps) = sink.framerate() {
+                metrics.panel_fps.record(fps as u64, &[]);
+            }
+        }
+
+        if is_off {
+            std::thread::sleep(OFF_PRESENT_INTERVAL);
+        }
+    }
+}
+
+/// Per-loop render state that persists across frames.
+#[derive(Default)]
+struct FrameState {
+    life_state: Option<LifeState>,
+    /// Persistent state for the simulation modes (physarum, rd, fluid,
+    /// sand, swarm) — display-core owns the stepping; we just keep the
+    /// host alive across frames.
+    sims: SimHost,
+    config_cache: ConfigCache,
+    /// Most recent clock sample. Frozen while the panel is paused so
+    /// the displayed time doesn't advance even though `render()` is
+    /// still running.
+    last_clock_now: Option<ClockTime>,
+    /// Same freeze-on-pause idea for the millisecond-resolution local
+    /// time the tetris/aquarium/city scenes consume.
+    last_local_now: Option<LocalTime>,
+}
+
+impl FrameState {
+    fn build_mode(&mut self, snapshot: &State, step: usize, setup: Option<&SetupScene>) -> Mode {
+        build_mode(
+            snapshot,
+            step,
+            setup,
+            &mut self.life_state,
+            &mut self.config_cache,
+            &mut self.last_clock_now,
+            &mut self.last_local_now,
+        )
+    }
+
+    /// A renderer panicked for this state: show black, and drop the
+    /// per-mode state (it may be mid-update). Logged once per state
+    /// version — the frame is quarantined, so this runs once.
+    fn recover_from_panic(&mut self, buffer: &mut PixelBuffer, mode: &str, version: u64) {
+        use embedded_graphics::{pixelcolor::Rgb888, prelude::*};
+        tracing::error!(
+            mode,
+            state_version = version,
+            "renderer panicked; showing black until the panel state changes"
+        );
+        let _ = buffer.clear(Rgb888::BLACK);
+        self.life_state = None;
+        self.sims = SimHost::default();
+        self.config_cache = ConfigCache::default();
+    }
+}
+
+/// Cached view of the wifi-setup marker file, re-read at most once a
+/// second instead of an `open()` (plus two String allocations while
+/// in setup) on every frame.
+#[derive(Default)]
+struct SetupMarker {
+    scene: Option<SetupScene>,
+    checked: Option<Instant>,
+    generation: u64,
+}
+
+const SETUP_MARKER_POLL: Duration = Duration::from_secs(1);
+
+impl SetupMarker {
+    fn refresh(&mut self) {
+        if self.checked.is_some_and(|t| t.elapsed() < SETUP_MARKER_POLL) {
+            return;
+        }
+        self.checked = Some(Instant::now());
+        let scene = read_setup_marker();
+        let changed = match (&self.scene, &scene) {
+            (None, None) => false,
+            (Some(a), Some(b)) => a.ssid != b.ssid || a.portal_url != b.portal_url,
+            _ => true,
+        };
+        if changed {
+            self.generation = self.generation.wrapping_add(1);
+            self.scene = scene;
+        }
     }
 }
 
@@ -272,6 +456,41 @@ fn sample_time(timezone: Option<&str>) -> ClockTime {
     }
 }
 
+/// Local wall-clock sample with milliseconds, in `timezone` (IANA)
+/// or the Pi's system zone. Feeds the scenes that animate off the
+/// wall clock (tetris's drop sequence) or follow the time of day.
+fn sample_local(timezone: Option<&str>) -> LocalTime {
+    let tz = timezone.filter(|s| !s.is_empty()).and_then(|s| s.parse::<Tz>().ok());
+    let (h, m, s, ms) = if let Some(tz) = tz {
+        let now = chrono::Utc::now().with_timezone(&tz);
+        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+    } else {
+        let now = Local::now();
+        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+    };
+    LocalTime {
+        hour: u8::try_from(h).unwrap_or(0),
+        minute: u8::try_from(m).unwrap_or(0),
+        // Leap-second representations can push these past 59/999.
+        second: u8::try_from(s.min(59)).unwrap_or(0),
+        millis: u16::try_from(ms.min(999)).unwrap_or(0),
+    }
+}
+
+/// [`sample_local`], frozen while the panel is paused (mirrors the
+/// clock arm) so time-driven animation holds still with everything
+/// else.
+fn local_now(paused: bool, timezone: Option<&str>, last: &mut Option<LocalTime>) -> LocalTime {
+    if paused {
+        if let Some(t) = *last {
+            return t;
+        }
+    }
+    let sampled = sample_local(timezone);
+    *last = Some(sampled);
+    sampled
+}
+
 impl LifeState {
     fn new(width: u8, height: u8, step: usize) -> Self {
         let mut s = Self {
@@ -326,61 +545,106 @@ impl LifeState {
     }
 }
 
-/// Caches the parsed config for immutable-payload modes (image /
-/// paint / gif / shapes / test) keyed on `(mode, last_updated)`.
-/// Re-parsing 720KB jsonb per frame burns the Pi Zero W's frame
-/// budget; cache hits are a Vec<u8> memcpy.
-///
-/// Cache invariant — `last_updated` must bump on every `mode_config`
-/// write; this is enforced by convention in `dash/utils/actions.ts`,
-/// not by the type system.
-#[derive(Default)]
-struct ConfigCache {
-    /// `(mode, last_updated)` of the value held in `parsed`.
-    key: Option<(String, String)>,
-    parsed: Option<CachedConfig>,
+/// Parse a config straight from the borrowed JSON tree. Unlike
+/// `serde_json::from_value(v.clone())` this never deep-copies the tree
+/// (for a gif, a 3.5 MB payload is a ~16 MB `Value` on 32-bit; the
+/// clone alone was ~9 ms on x86, most of a second on a Zero W).
+fn parse_config<'a, T: Deserialize<'a> + Default>(value: &'a JsonValue) -> T {
+    T::deserialize(value).unwrap_or_default()
 }
 
-enum CachedConfig {
+/// Parsed config for the immutable, potentially large payload modes
+/// (image / paint / gif / shapes / test).
+#[derive(Clone, Debug)]
+pub enum CachedConfig {
     Image(Arc<ImageScene>),
     Gif(Arc<GifScene>),
     Shapes(ShapesScene),
     Test(TestScene),
 }
 
-impl ConfigCache {
-    /// Return the cached parsed config if `(mode, last_updated)`
-    /// matches the snapshot; otherwise reparse from `mode_config` and
-    /// stash the result.
-    fn fetch<'a>(
-        &'a mut self,
-        mode: &str,
-        last_updated: &str,
-        mode_config: &JsonValue,
-    ) -> &'a CachedConfig {
-        let want = (mode.to_owned(), last_updated.to_owned());
-        if self.key.as_ref() != Some(&want) || self.parsed.is_none() {
-            let parsed = match mode {
-                "gif" => CachedConfig::Gif(Arc::new(
-                    serde_json::from_value(mode_config.clone()).unwrap_or_default(),
-                )),
-                "image" | "paint" => CachedConfig::Image(Arc::new(
-                    serde_json::from_value(mode_config.clone()).unwrap_or_default(),
-                )),
-                "shapes" => CachedConfig::Shapes(
-                    serde_json::from_value(mode_config.clone()).unwrap_or_default(),
-                ),
-                "test" => CachedConfig::Test(
-                    serde_json::from_value(mode_config.clone()).unwrap_or_default(),
-                ),
-                _ => unreachable!("ConfigCache::fetch only handles cached modes"),
-            };
-            self.key = Some(want);
-            self.parsed = Some(parsed);
+/// A [`CachedConfig`] together with the mode it was parsed for.
+/// Built by sync (off the render thread) whenever the panel's mode or
+/// `mode_config` changes, so the render loop never stalls on a
+/// multi-MB parse: on the BCM backend the panel is only refreshed
+/// between frames, so a long render-thread stall blanks the panel.
+#[derive(Debug)]
+pub struct PreparedConfig {
+    pub mode: String,
+    pub config: CachedConfig,
+}
+
+impl PreparedConfig {
+    /// Parse `mode_config` for the modes whose payload is cached;
+    /// `None` for every other mode (they parse per frame — tiny).
+    #[must_use]
+    pub fn parse(mode: &str, mode_config: &JsonValue) -> Option<Self> {
+        let config = match mode {
+            "gif" => CachedConfig::Gif(Arc::new(parse_config(mode_config))),
+            "image" | "paint" => CachedConfig::Image(Arc::new(parse_config(mode_config))),
+            "shapes" => CachedConfig::Shapes(parse_config(mode_config)),
+            "test" => CachedConfig::Test(parse_config(mode_config)),
+            _ => return None,
+        };
+        Some(Self {
+            mode: mode.to_owned(),
+            config,
+        })
+    }
+}
+
+/// `State`'s handle on the prepared config. Equality is identity:
+/// it's derived data, and comparing parsed bitmaps would be wasteful.
+#[derive(Clone, Default)]
+pub struct PreparedSlot(pub Option<Arc<PreparedConfig>>);
+
+impl PartialEq for PreparedSlot {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
         }
-        self.parsed
+    }
+}
+
+impl std::fmt::Debug for PreparedSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(p) => write!(f, "PreparedSlot({})", p.mode),
+            None => f.write_str("PreparedSlot(None)"),
+        }
+    }
+}
+
+/// Render-side fallback for the cached modes when sync hasn't
+/// prepared the config (it always should; this keeps the loop correct
+/// regardless). Keyed on `(mode, config_generation)` — the generation
+/// only moves when the mode or `mode_config` actually changes, so a
+/// pause/brightness toggle never triggers a re-parse.
+#[derive(Default)]
+struct ConfigCache {
+    key: Option<(String, u64)>,
+    parsed: Option<CachedConfig>,
+}
+
+impl ConfigCache {
+    fn fetch(&mut self, snapshot: &State) -> Option<CachedConfig> {
+        let mode = snapshot.panel.mode.as_str();
+        if let Some(prepared) = snapshot.prepared.0.as_ref().filter(|p| p.mode == mode) {
+            return Some(prepared.config.clone());
+        }
+        let generation = snapshot.config_generation;
+        let hit = self
+            .key
             .as_ref()
-            .expect("just populated by the branch above")
+            .is_some_and(|(m, g)| m == mode && *g == generation);
+        if !hit {
+            self.parsed =
+                PreparedConfig::parse(mode, &snapshot.panel.mode_config).map(|p| p.config);
+            self.key = Some((mode.to_owned(), generation));
+        }
+        self.parsed.clone()
     }
 }
 
@@ -395,13 +659,15 @@ impl ConfigCache {
 fn build_mode(
     snapshot: &State,
     step: usize,
+    setup: Option<&SetupScene>,
     life_state: &mut Option<LifeState>,
     config_cache: &mut ConfigCache,
     last_clock_now: &mut Option<ClockTime>,
+    last_local_now: &mut Option<LocalTime>,
 ) -> Mode {
-    if let Some(setup_frame) = read_setup_marker() {
+    if let Some(setup_frame) = setup {
         *life_state = None;
-        return Mode::Setup(setup_frame);
+        return Mode::Setup(setup_frame.clone());
     }
     if snapshot.panel.id.is_empty() {
         *life_state = None;
@@ -444,45 +710,29 @@ fn build_mode(
         }
         "image" | "paint" => {
             *life_state = None;
-            match config_cache.fetch(
-                snapshot.panel.mode.as_str(),
-                snapshot.panel.last_updated.as_str(),
-                &snapshot.panel.mode_config,
-            ) {
-                CachedConfig::Image(arc) => Mode::Image(Arc::clone(arc)),
+            match config_cache.fetch(snapshot) {
+                Some(CachedConfig::Image(arc)) => Mode::Image(arc),
                 _ => unreachable!("cache returns the variant we asked for"),
             }
         }
         "gif" => {
             *life_state = None;
-            match config_cache.fetch(
-                "gif",
-                snapshot.panel.last_updated.as_str(),
-                &snapshot.panel.mode_config,
-            ) {
-                CachedConfig::Gif(arc) => Mode::Gif(Arc::clone(arc)),
+            match config_cache.fetch(snapshot) {
+                Some(CachedConfig::Gif(arc)) => Mode::Gif(arc),
                 _ => unreachable!("cache returns the variant we asked for"),
             }
         }
         "shapes" => {
             *life_state = None;
-            match config_cache.fetch(
-                "shapes",
-                snapshot.panel.last_updated.as_str(),
-                &snapshot.panel.mode_config,
-            ) {
-                CachedConfig::Shapes(frame) => Mode::Shapes(frame.clone()),
+            match config_cache.fetch(snapshot) {
+                Some(CachedConfig::Shapes(frame)) => Mode::Shapes(frame),
                 _ => unreachable!("cache returns the variant we asked for"),
             }
         }
         "test" => {
             *life_state = None;
-            match config_cache.fetch(
-                "test",
-                snapshot.panel.last_updated.as_str(),
-                &snapshot.panel.mode_config,
-            ) {
-                CachedConfig::Test(frame) => Mode::Test(frame.clone()),
+            match config_cache.fetch(snapshot) {
+                Some(CachedConfig::Test(frame)) => Mode::Test(frame),
                 _ => unreachable!("cache returns the variant we asked for"),
             }
         }
@@ -560,6 +810,36 @@ fn build_mode(
                 second: local.second,
             }))
         }
+        // Third-wave time-of-day scenes: persisted config carries an
+        // optional timezone; `now` (with millis) is sampled here and
+        // frozen while paused, like the clock arm.
+        "tetris" => {
+            *life_state = None;
+            let config: TetrisSceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::Tetris(config.into_frame(now))
+        }
+        "aquarium" => {
+            *life_state = None;
+            let config: AquariumSceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::Aquarium(config.into_frame(now))
+        }
+        "city" => {
+            *life_state = None;
+            let config: CitySceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::City(config.into_frame(now))
+        }
+        "fireworks" => {
+            *life_state = None;
+            Mode::Fireworks(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
         // Stateful sims: payload is just the parsed config; the
         // render path advances state via the SimHost.
         "physarum" => {
@@ -592,6 +872,18 @@ fn build_mode(
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
             )
         }
+        "maze" => {
+            *life_state = None;
+            Mode::Maze(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
+        "sort" => {
+            *life_state = None;
+            Mode::Sort(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
         _ => {
             *life_state = None;
             Mode::Text(TextScene {
@@ -599,6 +891,174 @@ fn build_mode(
                 scroll: snapshot.panel.scroll,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn panel_state(mode: &str, config: JsonValue) -> State {
+        let prepared = PreparedSlot(PreparedConfig::parse(mode, &config).map(Arc::new));
+        State {
+            panel: Panel {
+                id: "p".into(),
+                mode: mode.into(),
+                mode_config: config,
+                last_updated: "t1".into(),
+                ..Panel::default()
+            },
+            entries: vec![],
+            version: 1,
+            config_generation: 1,
+            prepared,
+        }
+    }
+
+    fn gif_config() -> JsonValue {
+        serde_json::json!({
+            "width": 1, "height": 1,
+            "frames": [{ "bitmap": [255, 0, 0, 255], "delay_ms": 100 }]
+        })
+    }
+
+    #[test]
+    fn cached_modes_use_the_config_prepared_by_sync() {
+        let state = panel_state("gif", gif_config());
+        let mut frame = FrameState::default();
+        let Mode::Gif(gif) = frame.build_mode(&state, 0, None) else {
+            panic!("expected gif mode");
+        };
+        let Some(CachedConfig::Gif(prepared)) = state.prepared.0.as_ref().map(|p| &p.config) else {
+            panic!("expected prepared gif");
+        };
+        assert!(Arc::ptr_eq(&gif, prepared), "render loop must not re-parse");
+        assert_eq!(gif.frames.len(), 1);
+    }
+
+    #[test]
+    fn config_cache_fallback_parses_once_per_generation() {
+        let mut state = panel_state("gif", gif_config());
+        state.prepared = PreparedSlot::default();
+        let mut cache = ConfigCache::default();
+        let Some(CachedConfig::Gif(a)) = cache.fetch(&state) else { panic!() };
+        // A pause/brightness change bumps last_updated but not the
+        // config generation: same parsed Arc.
+        state.panel.last_updated = "t2".into();
+        state.panel.is_paused = true;
+        let Some(CachedConfig::Gif(b)) = cache.fetch(&state) else { panic!() };
+        assert!(Arc::ptr_eq(&a, &b));
+        state.config_generation += 1;
+        let Some(CachedConfig::Gif(c)) = cache.fetch(&state) else { panic!() };
+        assert!(!Arc::ptr_eq(&a, &c));
+    }
+
+    #[test]
+    fn setup_marker_overrides_the_configured_mode() {
+        let state = panel_state("gif", gif_config());
+        let setup = SetupScene {
+            color: Rgb { r: 1, g: 2, b: 3 },
+            ssid: "led-setup".into(),
+            portal_url: "10.42.0.1".into(),
+        };
+        let mut frame = FrameState::default();
+        assert!(matches!(frame.build_mode(&state, 0, Some(&setup)), Mode::Setup(_)));
+    }
+
+    #[test]
+    fn step_clock_freezes_while_frozen() {
+        let mut clock = StepClock::new();
+        clock.acc = 100.0;
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(clock.tick(true), 100, "frozen clock must not advance");
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(clock.tick(false) > 100, "unfrozen clock advances");
+    }
+
+    /// Sink that records the buffer generation of every present and
+    /// stops the loop after `limit` presents.
+    struct RecordingSink {
+        presents: Arc<Mutex<Vec<u64>>>,
+        limit: usize,
+    }
+
+    impl MatrixSink for RecordingSink {
+        fn dimensions(&self) -> (u32, u32) {
+            (64, 64)
+        }
+
+        fn present(&mut self, buffer: &PixelBuffer) -> anyhow::Result<()> {
+            let mut p = self.presents.lock().unwrap();
+            p.push(buffer.generation());
+            if p.len() >= self.limit {
+                anyhow::bail!("done");
+            }
+            // Pace like a fast panel refresh (~500 Hz).
+            std::thread::sleep(Duration::from_millis(2));
+            Ok(())
+        }
+    }
+
+    fn run_loop(state: State, presents: usize) -> Vec<u64> {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let sink = RecordingSink {
+            presents: log.clone(),
+            limit: presents,
+        };
+        let (_tx, rx) = crate::live::channel();
+        let result = drive(Box::new(sink), &RwLock::new(state), &Metrics::detached(), &rx);
+        assert!(result.is_err(), "loop only ends via the sink error");
+        let log = log.lock().unwrap();
+        log.clone()
+    }
+
+    fn repaints(generations: &[u64]) -> usize {
+        let mut distinct: Vec<u64> = generations.to_vec();
+        distinct.dedup();
+        distinct.len()
+    }
+
+    #[test]
+    fn static_frames_are_not_re_rendered() {
+        let mut state = panel_state("gif", gif_config());
+        state.panel.is_paused = true;
+        let generations = run_loop(state, 60);
+        // Paused: the frame only changes when the wall-clock second
+        // ticks over (at most once in this ~120 ms run, plus the first
+        // render).
+        assert!(
+            repaints(&generations) <= 3,
+            "paused panel repainted {} times in {} presents",
+            repaints(&generations),
+            generations.len()
+        );
+    }
+
+    #[test]
+    fn animated_frames_render_at_most_once_per_step() {
+        let state = panel_state("plasma", serde_json::json!({}));
+        let generations = run_loop(state, 100);
+        // ~2 ms per present ⇒ ~200+ ms ⇒ ~13 scene steps at 60/s; the
+        // loop presents ~100 times but only re-renders on step changes.
+        let n = repaints(&generations);
+        assert!(n >= 3, "animated scene should keep repainting (got {n})");
+        assert!(n < 60, "re-rendered {n} times for ~13 scene steps");
+    }
+
+    #[test]
+    fn local_now_freezes_while_paused() {
+        let frozen = LocalTime { hour: 1, minute: 2, second: 3, millis: 4 };
+        let mut last = Some(frozen);
+        assert_eq!(local_now(true, None, &mut last), frozen);
+        // Unpaused: samples fresh and remembers it.
+        let fresh = local_now(false, Some("UTC"), &mut last);
+        assert_eq!(last, Some(fresh));
+        assert!(fresh.millis < 1000 && fresh.second < 60);
+        // Paused with nothing remembered yet: sample once, then hold.
+        let mut none = None;
+        let first = local_now(true, Some("not/a-zone"), &mut none);
+        assert_eq!(none, Some(first));
     }
 }
 

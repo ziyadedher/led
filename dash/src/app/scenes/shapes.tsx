@@ -84,7 +84,7 @@ export function ShapesComposer({
           role="radiogroup"
           aria-label="Shape"
           onKeyDown={shapeRadio.onKeyDown}
-          className="grid grid-cols-2 gap-px border border-(--color-border) bg-(--color-border) sm:grid-cols-3"
+          className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-3"
         >
           {SHAPES.map((s, i) => {
             const active = s.id === draft.kind;
@@ -98,30 +98,30 @@ export function ShapesComposer({
                   FOCUS_RING,
                   "focus-visible:ring-inset",
                   active
-                    ? "bg-(--color-bg) text-(--color-accent)"
+                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
                     : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
                 ].join(" ")}
               >
                 <span
                   aria-hidden
                   className={[
-                    "flex h-7 w-7 shrink-0 items-center justify-center border font-pixel text-[18px] leading-none",
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border font-mono text-[15px] leading-none",
                     active
-                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent)"
+                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent-deep)"
                       : "border-(--color-border) bg-(--color-bg)/60 text-(--color-text-dim)",
                   ].join(" ")}
                 >
                   {s.glyph}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-mono text-[11px] uppercase tracking-[0.3em]">
+                  <span className="truncate text-[14px] font-semibold">
                     {s.label}
                   </span>
                   <span
                     className={[
-                      "truncate font-mono text-[10px] tracking-wide",
+                      "truncate text-[12.5px]",
                       active
-                        ? "text-(--color-accent)"
+                        ? "text-(--color-accent-deep)"
                         : "text-(--color-text-faint)",
                     ].join(" ")}
                   >
@@ -134,7 +134,7 @@ export function ShapesComposer({
         </div>
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -151,7 +151,7 @@ export function ShapesComposer({
         ariaLabel="Rotation speed"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Face opacity — 0 = wireframe-only, 1 = fully filled. Edges
        * are always drawn on top at full brightness regardless. */}
@@ -174,7 +174,7 @@ export function ShapesComposer({
         onChange={(depth_shade) => update({ ...draft, depth_shade })}
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Color */}
       <SolidColorPicker

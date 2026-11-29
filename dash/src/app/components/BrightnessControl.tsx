@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { panels } from "@/utils/actions";
+import { runWrite } from "@/utils/toast";
 import { useSyncedFromProp } from "@/utils/useSyncedFromProp";
 
 /**
@@ -18,10 +19,12 @@ export function BrightnessControl({
   panelId,
   brightness,
   disabled = false,
+  panelName,
 }: {
   panelId: string;
   brightness: number;
   disabled?: boolean;
+  panelName?: string;
 }) {
   const serverPct = Math.round(brightness * 100);
 
@@ -72,9 +75,11 @@ export function BrightnessControl({
     () => () => {
       if (timerRef.current != null) {
         clearTimeout(timerRef.current);
-        void panels.setBrightness.call(
-          panelIdRef.current,
-          pendingRef.current / 100,
+        const id = panelIdRef.current;
+        const value = pendingRef.current / 100;
+        void runWrite(
+          () => panels.setBrightness.call(id, value),
+          "Couldn't change brightness.",
         );
       }
     },
@@ -92,17 +97,15 @@ export function BrightnessControl({
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       lastWrittenRef.current = next;
-      void panels.setBrightness.call(panelId, next / 100);
+      void runWrite(
+        () => panels.setBrightness.call(panelId, next / 100),
+        "Couldn't change brightness.",
+      );
     }, 200);
   };
 
   return (
-    <div
-      // Paints its own cell background: SectionPlate divides cells via
-      // gap-px hairlines, not per-cell borders (wrap-safe).
-      className="flex items-center gap-2 bg-gradient-to-b from-(--color-surface-2) to-(--color-surface) px-3 py-1.5"
-      title={`global brightness — ${pct}%`}
-    >
+    <div className="flex min-w-0 flex-1 items-center gap-3" title={`Panel brightness: ${pct}%`}>
       <SunIcon />
       <input
         type="range"
@@ -112,23 +115,24 @@ export function BrightnessControl({
         value={pct}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
-        aria-label="Global brightness"
-        className="fader w-16 md:w-20"
+        aria-label={`Brightness${panelName ? ` of ${panelName}` : ""}`}
+        aria-valuetext={`${pct}%`}
+        className="fader min-w-0 flex-1"
         style={{ ["--fader-pos" as string]: `${pct}%` }}
       />
-      <span className="w-7 text-right font-mono text-[9px] tabular-nums text-(--color-text-faint)">
+      <span className="w-10 shrink-0 text-right font-mono text-[13px] font-medium tabular-nums text-(--color-text)">
         {pct}%
       </span>
     </div>
   );
 }
 
-function SunIcon() {
+export function SunIcon({ className }: { className?: string }) {
   return (
     <svg
       aria-hidden
       viewBox="0 0 16 16"
-      className="h-3.5 w-3.5 text-(--color-accent)"
+      className={className ?? "h-4 w-4 shrink-0 text-(--color-accent-deep)"}
       fill="none"
       stroke="currentColor"
       strokeWidth={1.4}

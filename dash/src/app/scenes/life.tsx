@@ -203,7 +203,7 @@ export function LifeComposer({
 
   return (
     <ComposerShell title="life" status="conway · ambient" ariaLabel="Life configuration">
-      <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-text-faint)">
+      <p className="text-[12.5px] text-(--color-text-faint)">
         live cells reseed automatically when the simulation stalls
         or goes extinct.
       </p>

@@ -1,12 +1,11 @@
 "use client";
 
-import { FOCUS_RING, PixelValue } from "./ui";
+import { FOCUS_RING, Spinner } from "./ui";
 
 /**
- * Primary accent CTA — glyph plate on the left, tracked label, an
- * optional right-aligned hint (text or kbd chip), and the tape-head
- * sweep on hover. Shared by the composer's transmit button and the
- * error boundary's retry.
+ * The one primary action per context (Send, Apply crop, Retry). A lit
+ * key: solid LED orange with dark ink. `glyph` is kept for
+ * compatibility and rendered as a small leading mark.
  */
 export function AccentButton({
   glyph,
@@ -15,61 +14,93 @@ export function AccentButton({
   kbd,
   type = "button",
   disabled = false,
+  busy = false,
   onClick,
 }: {
-  /** Pixel-font glyph shown in the bordered plate (e.g. "▲", "↻"). */
-  glyph: string;
+  glyph?: string;
   label: string;
-  /** Right-aligned faint hint text. */
   hint?: string;
-  /** Right-aligned keybind chip (overrides `hint`'s styling slot). */
   kbd?: string;
   type?: "button" | "submit";
   disabled?: boolean;
+  busy?: boolean;
   onClick?: () => void;
 }) {
   return (
     <button
       type={type}
       disabled={disabled}
+      aria-busy={busy || undefined}
       onClick={onClick}
       className={[
-        "group relative flex w-full items-center justify-between overflow-hidden",
-        "border border-(--color-accent)/60 bg-(--color-accent)/10 px-4 py-3 text-(--color-accent)",
-        "transition hover:bg-(--color-accent)/20 hover:shadow-[0_0_24px_-8px_var(--color-accent-fade)]",
-        "disabled:cursor-not-allowed disabled:border-(--color-border) disabled:bg-transparent disabled:text-(--color-text-faint) disabled:hover:shadow-none",
+        // Pocket Glow primary key: bubblegum face pressing into its edge.
+        "pg-key pg-key--primary group relative min-h-12 w-full gap-2.5",
         FOCUS_RING,
       ].join(" ")}
     >
-      <span className="flex items-center gap-3">
-        <span
-          aria-hidden
-          className="flex h-6 w-6 items-center justify-center border border-(--color-accent)/40 group-disabled:border-(--color-border)"
-        >
-          <PixelValue size="lg">{glyph}</PixelValue>
-        </span>
-        <span className="font-mono text-xs uppercase tracking-[0.4em]">
-          {label}
-        </span>
-      </span>
-
-      {kbd ? (
-        <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] opacity-70">
-          <kbd className="border border-(--color-accent)/30 bg-(--color-bg)/50 px-1.5 py-0.5 group-disabled:border-(--color-border)">
-            {kbd}
-          </kbd>
-        </span>
-      ) : hint ? (
-        <span className="font-mono text-[10px] uppercase tracking-[0.25em] opacity-70">
-          {hint}
+      {busy ? (
+        <Spinner />
+      ) : glyph ? (
+        <span aria-hidden className="text-[13px] leading-none">
+          {glyph}
         </span>
       ) : null}
+      <span>{label}</span>
+      {kbd ? (
+        <kbd className="ml-1 hidden rounded-[5px] border border-current/30 px-1.5 font-mono text-[11px] font-medium opacity-70 can-hover:inline">
+          {kbd}
+        </kbd>
+      ) : hint ? (
+        <span className="ml-1 text-[12px] font-medium opacity-70">{hint}</span>
+      ) : null}
+    </button>
+  );
+}
 
-      {/* Sweep highlight on hover — like a tape head passing over */}
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent transition-all duration-700 group-hover:left-full group-disabled:hidden"
-      />
+/** Secondary/ghost button for non-primary actions. */
+export function GhostButton({
+  children,
+  onClick,
+  disabled,
+  tone = "default",
+  className,
+  ariaLabel,
+  type = "button",
+  pressed,
+}: {
+  children: React.ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  tone?: "default" | "danger" | "accent";
+  className?: string;
+  ariaLabel?: string;
+  type?: "button" | "submit";
+  pressed?: boolean;
+}) {
+  const toneCls = {
+    default:
+      "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:bg-(--color-surface-3) hover:text-(--color-text)",
+    danger:
+      "border-(--color-danger)/40 text-(--color-danger) hover:bg-(--color-danger)/10",
+    accent:
+      "border-(--color-accent)/50 text-(--color-accent-deep) hover:bg-(--color-accent)/10",
+  }[tone];
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      aria-pressed={pressed}
+      className={[
+        "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-(--radius-control) border px-3 text-[13px] font-medium transition-colors coarse:min-h-11",
+        "disabled:cursor-not-allowed disabled:opacity-40",
+        FOCUS_RING,
+        toneCls,
+        className ?? "",
+      ].join(" ")}
+    >
+      {children}
     </button>
   );
 }

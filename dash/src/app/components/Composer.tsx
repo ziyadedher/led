@@ -1,15 +1,21 @@
 "use client";
 
+import { CheckIcon } from "@heroicons/react/16/solid";
 import { useEffect, useRef, useState } from "react";
 
 import { AccentButton } from "./AccentButton";
 import { ColorPicker, type ColorState } from "./ColorPicker";
 import { ComposerShell } from "./ComposerShell";
 import { EffectsPanel, type EffectsState } from "./EffectsPanel";
-import { Alert, MicroLabel, PixelValue } from "./ui";
+import { Alert } from "./ui";
 
 const MAX_LEN = 64;
 
+/**
+ * Text-mode composer: message field, color, scroll speed and the one
+ * primary action (Send). The preview shows the unsent draft with a
+ * "Draft" badge, so it can't be mistaken for what's on the panel.
+ */
 export function Composer({
   message,
   onMessageChange,
@@ -20,6 +26,7 @@ export function Composer({
   onSubmit,
   disabled,
   transmitFailed = false,
+  panelName,
 }: {
   message: string;
   onMessageChange: (s: string) => void;
@@ -29,13 +36,11 @@ export function Composer({
   onEffectsChange: (e: EffectsState) => void;
   onSubmit: () => Promise<void> | void;
   disabled: boolean;
-  /** True when the last transmit threw. Surfaced as a status + banner;
-   * cleared by the parent when the payload is edited. */
+  /** True when the last send threw; cleared when the message is edited. */
   transmitFailed?: boolean;
+  panelName?: string;
 }) {
   const [submitting, setSubmitting] = useState(false);
-  // One-shot ACK stamp after a confirmed transmit; the NAK case is
-  // covered by the transmitFailed Alert.
   const [acked, setAcked] = useState(false);
   const ackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -53,139 +58,107 @@ export function Composer({
     setSubmitting(true);
     try {
       await onSubmit();
-      // Refocus only on confirmed success — onSubmit re-throws on
-      // failure, so a throw skips this line. An unconditional refocus
-      // would re-summon the mobile keyboard even when transmit failed.
+      // Refocus only on confirmed success — a refocus after a failure
+      // would re-summon the mobile keyboard for nothing.
       inputRef.current?.focus();
       setAcked(true);
       if (ackTimer.current) clearTimeout(ackTimer.current);
-      ackTimer.current = setTimeout(() => setAcked(false), 1200);
+      ackTimer.current = setTimeout(() => setAcked(false), 1800);
     } catch {
-      // Failure state is owned by the parent (transmitFailed); swallow
-      // here so the rejection doesn't surface as an unhandled error.
+      // Failure state is owned by the parent (transmitFailed).
     } finally {
       setSubmitting(false);
     }
   };
 
   const status = submitting
-    ? "transmitting"
+    ? "Sending…"
     : transmitFailed
-      ? "transmit failed"
-      : disabled
-        ? "awaiting payload"
-        : "ready / press ↵";
+      ? "Send failed"
+      : acked
+        ? "Sent"
+        : message.length === 0
+          ? "Type a message"
+          : "Ready";
 
-  const countTone =
-    message.length === 0
-      ? "text-(--color-text-faint)"
-      : message.length >= MAX_LEN - 6
-        ? "text-(--color-danger)"
-        : message.length >= MAX_LEN - 16
-          ? "text-(--color-amber)"
-          : "text-(--color-phosphor)";
+  const near = message.length >= MAX_LEN - 16;
+  const full = message.length >= MAX_LEN - 6;
+  const countTone = full
+    ? "text-(--color-danger)"
+    : near
+      ? "text-(--color-amber-text)"
+      : "text-(--color-text-faint)";
 
   return (
-    // padded=false: the form owns its padding because the tape-stripes
-    // overlay must cover the whole body, edge to edge.
     <ComposerShell
-      title="composer"
+      title="Message"
+      heading="New message"
       status={status}
-      ariaLabel="Composer"
+      ariaLabel="Message composer"
       padded={false}
     >
       <form
         onSubmit={handleSubmit}
-        className={[
-          "relative space-y-5 px-4 py-4",
-          submitting ? "tape-stripes" : "",
-        ].join(" ")}
+        className="relative space-y-5 px-4 py-4"
       >
-        {/* Marching tape during submit */}
         {submitting ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 animate-[var(--animate-tape)] tape-stripes"
+            className="tape-stripes pointer-events-none absolute inset-0 animate-[var(--animate-tape)] rounded-b-(--radius-card)"
           />
         ) : null}
 
-        {/* Payload row — terminal prompt, big pixel-font counter */}
-        <div className="space-y-2">
-          <div className="flex items-end justify-between">
-            <MicroLabel as="label" htmlFor="msg">
-              payload
-            </MicroLabel>
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between">
+            <label
+              htmlFor="msg"
+              className="text-[13px] font-medium text-(--color-text-muted)"
+            >
+              Message
+            </label>
             <span
               id="msg-count"
-              className="flex items-baseline gap-1 font-mono text-[9px] uppercase tracking-[0.2em] text-(--color-text-faint)"
+              className={`font-mono text-[12px] tabular-nums ${countTone}`}
             >
-              <PixelValue className={countTone}>
-                {String(message.length).padStart(2, "0")}
-              </PixelValue>
-              <span aria-hidden>/</span>
-              <PixelValue className="text-(--color-text-faint)">
-                {String(MAX_LEN).padStart(2, "0")}
-              </PixelValue>
-              <span className="ml-1 normal-case lowercase">chars</span>
+              {message.length}/{MAX_LEN}
             </span>
           </div>
-          <div className="relative flex items-center gap-2 border-b border-(--color-border-strong) pb-1.5 focus-within:border-(--color-accent)">
-            <span
-              aria-hidden
-              className="font-mono text-base text-(--color-accent)"
-            >
-              ▸
-            </span>
+          <div className="relative">
             <input
               id="msg"
               ref={inputRef}
               type="text"
               value={message}
-              // Native maxLength is exposed to AT; the slice stays as
-              // a backstop against programmatic over-long values.
               maxLength={MAX_LEN}
-              onChange={(e) =>
-                onMessageChange(e.target.value.slice(0, MAX_LEN))
-              }
-              placeholder="post something to the wall"
+              onChange={(e) => onMessageChange(e.target.value.slice(0, MAX_LEN))}
+              placeholder="Say something to the wall"
               disabled={submitting}
               autoComplete="off"
               spellCheck={false}
+              enterKeyHint="send"
               aria-describedby="msg-count"
-              className="w-full border-0 bg-transparent p-0 font-mono text-base text-(--color-text) placeholder:text-(--color-text-faint) focus:outline-none focus:ring-0 disabled:opacity-60"
+              className="h-12 w-full rounded-(--radius-control) border border-(--color-border-strong) bg-(--color-bg)/70 px-3.5 font-mono text-[16px] text-(--color-text) placeholder:text-(--color-text-faint) focus:border-(--color-accent) focus:ring-2 focus:ring-(--color-accent-fade) focus:outline-none disabled:opacity-60"
             />
-            {message.length === 0 ? (
-              <span
-                aria-hidden
-                className="animate-[var(--animate-cursor)] select-none font-mono text-base text-(--color-accent)"
-              >
-                ▌
-              </span>
-            ) : null}
-
-            {/* Length progress bar — sits below the input as a thin
-             * meter, pegged colour matches the counter tone. */}
             <span
               aria-hidden
-              className="pointer-events-none absolute -bottom-px left-0 h-px bg-(--color-accent) transition-[width,background-color]"
-              style={{
-                width: `${(message.length / MAX_LEN) * 100}%`,
-                background:
-                  message.length >= MAX_LEN - 6
+              className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full"
+            >
+              <span
+                className="block h-full rounded-full transition-[width,background-color]"
+                style={{
+                  width: `${(message.length / MAX_LEN) * 100}%`,
+                  background: full
                     ? "var(--color-danger)"
-                    : message.length >= MAX_LEN - 16
+                    : near
                       ? "var(--color-amber)"
                       : "var(--color-accent)",
-              }}
-            />
+                }}
+              />
+            </span>
           </div>
         </div>
 
-        <div className="border-t border-dashed border-(--color-hairline)" />
-
         <ColorPicker value={color} onChange={onColorChange} />
-
-        <div className="border-t border-dashed border-(--color-hairline)" />
 
         <EffectsPanel
           value={effects}
@@ -193,41 +166,32 @@ export function Composer({
           messageLength={message.length}
         />
 
-        <div className="border-t border-dashed border-(--color-hairline)" />
-
         {transmitFailed ? (
-          <Alert>transmit failed · payload kept · retry</Alert>
+          <Alert>Couldn&apos;t send. Your message is kept; try again.</Alert>
         ) : null}
 
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <AccentButton
-              type="submit"
-              glyph="▲"
-              label={submitting ? "transmit ··· " : "transmit"}
-              kbd="↵ enter"
-              disabled={disabled || submitting}
-            />
-          </div>
-          {/* One-shot ACK stamp on confirmed transmit. The slot is a
-           * fixed-width span so the button never reflows; aria-hidden
-           * because the role=status header already announces. */}
-          <span
-            aria-hidden
-            className="flex w-9 shrink-0 justify-center"
-          >
-            <span
-              className={[
-                "border border-(--color-phosphor)/40 px-1.5 py-0.5",
-                "font-pixel text-[12px] leading-none text-(--color-phosphor)",
-                "transition-opacity duration-500",
-                acked ? "opacity-100" : "opacity-0",
-              ].join(" ")}
-            >
-              ACK
-            </span>
-          </span>
-        </div>
+        <AccentButton
+          type="submit"
+          label={
+            submitting
+              ? "Sending…"
+              : panelName
+                ? `Send to ${panelName}`
+                : "Send"
+          }
+          kbd="↵"
+          busy={submitting}
+          disabled={disabled || submitting}
+        />
+        <p
+          aria-hidden
+          className={[
+            "-mt-2 flex items-center justify-center gap-1 text-[13px] font-medium text-(--color-phosphor-text) transition-opacity duration-500",
+            acked ? "opacity-100" : "opacity-0",
+          ].join(" ")}
+        >
+          <CheckIcon className="h-4 w-4" /> Sent: it&apos;s in the queue
+        </p>
       </form>
     </ComposerShell>
   );

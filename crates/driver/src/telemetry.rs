@@ -39,6 +39,14 @@ pub struct Metrics {
     pub heartbeat: Counter<u64>,
     /// Histogram of display loop iteration time in milliseconds.
     pub frame_time_ms: Histogram<f64>,
+    /// Histogram of build + render time for frames that were actually
+    /// re-rendered, tagged with the panel `mode`.
+    pub render_time_ms: Histogram<f64>,
+    /// Histogram of time spent in the sink's present (pixel upload +
+    /// vsync wait on BCM, encode + DMA on RP1).
+    pub present_time_ms: Histogram<f64>,
+    /// Panel refresh rate reported by the backend (BCM only).
+    pub panel_fps: Gauge<u64>,
     /// Histogram of state sync round-trip time in milliseconds.
     pub sync_duration_ms: Histogram<f64>,
     /// Gauge of the number of text entries currently loaded.
@@ -46,6 +54,14 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    /// Instruments on the global meter provider without installing
+    /// any exporter (a no-op sink unless something else installed
+    /// one). For tests and local tooling.
+    #[must_use]
+    pub fn detached() -> Arc<Self> {
+        Arc::new(Self::new(&global::meter(SERVICE_NAME_VALUE)))
+    }
+
     fn new(meter: &Meter) -> Self {
         Self {
             heartbeat: meter
@@ -56,6 +72,20 @@ impl Metrics {
                 .f64_histogram("led.driver.frame_time_ms")
                 .with_description("Time taken to render and flush a single frame.")
                 .with_unit("ms")
+                .build(),
+            render_time_ms: meter
+                .f64_histogram("led.driver.render_time_ms")
+                .with_description("Build + render time of re-rendered frames, by mode.")
+                .with_unit("ms")
+                .build(),
+            present_time_ms: meter
+                .f64_histogram("led.driver.present_time_ms")
+                .with_description("Time spent presenting a frame to the panel backend.")
+                .with_unit("ms")
+                .build(),
+            panel_fps: meter
+                .u64_gauge("led.driver.panel_fps")
+                .with_description("Panel refresh rate measured by the backend.")
                 .build(),
             sync_duration_ms: meter
                 .f64_histogram("led.driver.sync_duration_ms")

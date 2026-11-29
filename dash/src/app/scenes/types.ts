@@ -23,6 +23,28 @@ export function oneOf<T extends string>(
 }
 
 /**
+ * Clamp a raw numeric field into `[min, max]` (mirroring the Rust
+ * `finite_clamp`), falling back when it's missing or non-finite.
+ * `round` snaps to an integer for integer-typed Rust fields.
+ */
+export function clampNum(
+  raw: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+  round = false,
+): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
+  const v = Math.max(min, Math.min(max, raw));
+  return round ? Math.round(v) : v;
+}
+
+/** Optional IANA timezone string (null = the panel's local time). */
+export function parseTimezone(raw: unknown): string | null {
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
+}
+
+/**
  * Tagged union describing the contents of `display_core::Mode`.
  * Externally-tagged so JSON looks like `{ "Text": {...} }`.
  */
@@ -48,6 +70,12 @@ export type Mode =
   | { Fluid: FluidSceneConfig }
   | { Sand: SandSceneConfig }
   | { Swarm: SwarmSceneConfig }
+  | { Tetris: TetrisScene }
+  | { Fireworks: FireworksScene }
+  | { Aquarium: AquariumScene }
+  | { City: CityScene }
+  | { Maze: MazeSceneConfig }
+  | { Sort: SortSceneConfig }
   // Driver-only frames the dash never constructs but the type
   // includes for completeness with display_core::Mode. The simulator
   // would render them correctly if it ever received one.
@@ -572,46 +600,190 @@ export function defaultSwarmConfig(): SwarmSceneConfig {
   return { ...DEFAULT_SWARM_CONFIG, color: { ...DEFAULT_SWARM_CONFIG.color } };
 }
 
-/** Mode-switcher grouping. The flat tile grid stopped scaling past
- * a dozen modes; tiles render per-category in the switcher. */
+/* ── third-wave scenes ────────────────────────────────────────────
+ * Mirrors display_core::frames::{tetris,fireworks,aquarium,city,maze,
+ * sort}. Tetris/aquarium/city are time-injected: the persisted config
+ * carries an optional IANA `timezone` (driver-side), and the render
+ * frame adds `now` (local wall-clock with millis). The frame may keep
+ * `timezone` too: Rust ignores unknown fields, and the preview reads
+ * it to sample time in the panel's zone every animation frame. Maze and
+ * sort are SimHost sims (config only on the wire). */
+
+/** Injected local wall-clock time (display_core::LocalTime). */
+export type LocalTime = { hour: number; minute: number; second: number; millis: number };
+
+export type TetrisPalette = "Classic" | "Neon" | "Pastel" | "Mono";
+export const TETRIS_PALETTES: readonly TetrisPalette[] = ["Classic", "Neon", "Pastel", "Mono"];
+export type TetrisSceneConfig = {
+  palette: TetrisPalette;
+  /** Used by the Mono palette only. */
+  color: RgbV;
+  /** Pixels per cell, 2–3 (3 fills the width). */
+  cell: number;
+  format: "H24" | "H12";
+  speed: number;
+  seconds_bar: boolean;
+  timezone: string | null;
+};
+export type TetrisScene = TetrisSceneConfig & { now: LocalTime };
+export const DEFAULT_TETRIS_CONFIG: TetrisSceneConfig = {
+  palette: "Classic", color: { r: 0xff, g: 0x8a, b: 0x2c }, cell: 3, format: "H24",
+  speed: 1, seconds_bar: false, timezone: null,
+};
+export function defaultTetrisConfig(): TetrisSceneConfig {
+  return { ...DEFAULT_TETRIS_CONFIG, color: { ...DEFAULT_TETRIS_CONFIG.color } };
+}
+
+export type FireworksPalette = "Festive" | "Gold" | "Neon" | "Rainbow";
+export const FIREWORKS_PALETTES: readonly FireworksPalette[] = ["Festive", "Gold", "Neon", "Rainbow"];
+export type FireworksShape = "Mix" | "Peony" | "Ring" | "Willow" | "Palm" | "Heart" | "Crackle";
+export const FIREWORKS_SHAPES: readonly FireworksShape[] = [
+  "Mix", "Peony", "Ring", "Willow", "Palm", "Heart", "Crackle",
+];
+export type FireworksScene = {
+  density: number;
+  palette: FireworksPalette;
+  shape: FireworksShape;
+  /** Minutes between finales, 0–120 (0 = never). */
+  finale_minutes: number;
+  ground: boolean;
+};
+export type FireworksSceneConfig = FireworksScene;
+export const DEFAULT_FIREWORKS_CONFIG: FireworksSceneConfig = {
+  density: 1, palette: "Festive", shape: "Mix", finale_minutes: 10, ground: true,
+};
+export function defaultFireworksConfig(): FireworksSceneConfig { return { ...DEFAULT_FIREWORKS_CONFIG }; }
+
+export type AquariumTheme = "Reef" | "Lagoon" | "Deep";
+export const AQUARIUM_THEMES: readonly AquariumTheme[] = ["Reef", "Lagoon", "Deep"];
+export type AquariumSceneConfig = {
+  theme: AquariumTheme;
+  fish: number;
+  speed: number;
+  follow_daylight: boolean;
+  bubbles: boolean;
+  timezone: string | null;
+};
+export type AquariumScene = AquariumSceneConfig & { now: LocalTime };
+export const DEFAULT_AQUARIUM_CONFIG: AquariumSceneConfig = {
+  theme: "Reef", fish: 7, speed: 1, follow_daylight: true, bubbles: true, timezone: null,
+};
+export function defaultAquariumConfig(): AquariumSceneConfig { return { ...DEFAULT_AQUARIUM_CONFIG }; }
+
+export type CityTheme = "Classic" | "Neon" | "Snow";
+export const CITY_THEMES: readonly CityTheme[] = ["Classic", "Neon", "Snow"];
+export type CitySceneConfig = {
+  /** Skyline seed (u32). */
+  seed: number;
+  theme: CityTheme;
+  traffic: boolean;
+  /** Ignore the clock and run a full day every 4 minutes. */
+  timelapse: boolean;
+  timezone: string | null;
+};
+export type CityScene = CitySceneConfig & { now: LocalTime };
+export const DEFAULT_CITY_CONFIG: CitySceneConfig = {
+  seed: 7, theme: "Classic", traffic: true, timelapse: false, timezone: null,
+};
+export function defaultCityConfig(): CitySceneConfig { return { ...DEFAULT_CITY_CONFIG }; }
+
+export type MazeAlgorithm = "Cycle" | "Backtracker" | "Prim" | "Kruskal";
+export const MAZE_ALGORITHMS: readonly MazeAlgorithm[] = ["Cycle", "Backtracker", "Prim", "Kruskal"];
+export type MazeSolver = "Flood" | "Mouse";
+export const MAZE_SOLVERS: readonly MazeSolver[] = ["Flood", "Mouse"];
+export type MazePalette = "Rainbow" | "Ice" | "Ember";
+export const MAZE_PALETTES: readonly MazePalette[] = ["Rainbow", "Ice", "Ember"];
+export type MazeSceneConfig = {
+  algorithm: MazeAlgorithm;
+  solver: MazeSolver;
+  palette: MazePalette;
+  speed: number;
+};
+export const DEFAULT_MAZE_CONFIG: MazeSceneConfig = {
+  algorithm: "Cycle", solver: "Flood", palette: "Rainbow", speed: 1,
+};
+export function defaultMazeConfig(): MazeSceneConfig { return { ...DEFAULT_MAZE_CONFIG }; }
+
+export type SortAlgorithm =
+  | "Cycle" | "Bubble" | "Cocktail" | "Insertion" | "Selection"
+  | "Shell" | "Comb" | "Quick" | "Heap" | "Merge" | "Radix";
+export const SORT_ALGORITHMS: readonly SortAlgorithm[] = [
+  "Cycle", "Bubble", "Cocktail", "Insertion", "Selection",
+  "Shell", "Comb", "Quick", "Heap", "Merge", "Radix",
+];
+export type SortStyle = "Bars" | "Dots" | "Wheel";
+export const SORT_STYLES: readonly SortStyle[] = ["Bars", "Dots", "Wheel"];
+export type SortPalette = "Rainbow" | "Ember" | "Ice";
+export const SORT_PALETTES: readonly SortPalette[] = ["Rainbow", "Ember", "Ice"];
+export type SortSceneConfig = {
+  algorithm: SortAlgorithm;
+  style: SortStyle;
+  palette: SortPalette;
+  speed: number;
+  labels: boolean;
+};
+export const DEFAULT_SORT_CONFIG: SortSceneConfig = {
+  algorithm: "Cycle", style: "Bars", palette: "Rainbow", speed: 1, labels: true,
+};
+export function defaultSortConfig(): SortSceneConfig { return { ...DEFAULT_SORT_CONFIG }; }
+
+/** Mode-gallery grouping. Sections render in this order. */
 export type ModeCategory = "signal" | "canvas" | "ambient" | "lab" | "diag";
 
 export const MODE_CATEGORIES: { id: ModeCategory; label: string; blurb: string }[] = [
-  { id: "signal", label: "signal", blurb: "words & time" },
-  { id: "canvas", label: "canvas", blurb: "your pixels" },
-  { id: "ambient", label: "ambient", blurb: "procedural motion" },
-  { id: "lab", label: "lab", blurb: "living simulations" },
-  { id: "diag", label: "diag", blurb: "panel health" },
+  { id: "signal", label: "Words & time", blurb: "Messages, clocks and the sky" },
+  { id: "canvas", label: "Your pictures", blurb: "Upload, animate or draw pixels" },
+  { id: "ambient", label: "Ambient", blurb: "Calm procedural motion" },
+  { id: "lab", label: "Simulations", blurb: "Living systems that evolve" },
+  { id: "diag", label: "Diagnostics", blurb: "Check the panel's health" },
 ];
 
 export type ModeMeta = {
   id: PanelMode;
+  /** Short display name (sentence case). */
   label: string;
+  /** One readable line describing what it looks like. */
   blurb: string;
   category: ModeCategory;
+  /** Extra search terms for the gallery filter. */
+  keywords?: string;
 };
 
+/**
+ * Every switchable mode, in gallery order. Adding a scene? See the
+ * checklist at the top of scenes/index.ts.
+ */
 export const MODES: ModeMeta[] = [
-  { id: "text", label: "text", blurb: "scrolling text payloads", category: "signal" },
-  { id: "clock", label: "clock", blurb: "current local time", category: "signal" },
-  { id: "pong", label: "pong clock", blurb: "the score is the time", category: "signal" },
-  { id: "sky", label: "sky", blurb: "moon · sun · terminator", category: "signal" },
-  { id: "image", label: "image", blurb: "static 64×64 bitmap", category: "canvas" },
-  { id: "gif", label: "gif", blurb: "animated frame loop", category: "canvas" },
-  { id: "paint", label: "paint", blurb: "pixel-grid editor", category: "canvas" },
-  { id: "plasma", label: "plasma", blurb: "drifting sine fields", category: "ambient" },
-  { id: "warp", label: "warp", blurb: "domain-warped noise flow", category: "ambient" },
-  { id: "fire", label: "fire", blurb: "procedural flame", category: "ambient" },
-  { id: "rain", label: "rain", blurb: "digital rain streams", category: "ambient" },
-  { id: "starfield", label: "starfield", blurb: "warp toward the glass", category: "ambient" },
-  { id: "lava", label: "lava", blurb: "slow metaball lamp", category: "ambient" },
-  { id: "fx", label: "fx", blurb: "demoscene effect pack", category: "ambient" },
-  { id: "shapes", label: "shapes", blurb: "rotating 3d wireframes", category: "ambient" },
-  { id: "life", label: "life", blurb: "ambient cellular automaton", category: "lab" },
-  { id: "physarum", label: "physarum", blurb: "slime-mold vein networks", category: "lab" },
-  { id: "rd", label: "reaction", blurb: "gray-scott diffusion", category: "lab" },
-  { id: "fluid", label: "fluid", blurb: "dye in a stable-fluids field", category: "lab" },
-  { id: "sand", label: "sand", blurb: "falling grains · hourglass", category: "lab" },
-  { id: "swarm", label: "swarm", blurb: "boids with light trails", category: "lab" },
-  { id: "test", label: "test", blurb: "diagnostic patterns", category: "diag" },
+  { id: "text", label: "Messages", blurb: "Scrolling text from the message queue", category: "signal", keywords: "text marquee words queue send" },
+  { id: "clock", label: "Clock", blurb: "The current time, big and clear", category: "signal", keywords: "time hours digital" },
+  { id: "pong", label: "Pong clock", blurb: "Two paddles play; the score is the time", category: "signal", keywords: "game retro time" },
+  { id: "sky", label: "Sky", blurb: "Tonight's moon, the sun, or day and night", category: "signal", keywords: "moon sun phase astronomy terminator" },
+  { id: "tetris", label: "Tetris clock", blurb: "Falling blocks rebuild the time every minute", category: "signal", keywords: "tetromino blocks game time clock retro" },
+  { id: "image", label: "Image", blurb: "Show a photo or picture you upload", category: "canvas", keywords: "photo picture upload bitmap png jpg" },
+  { id: "gif", label: "GIF", blurb: "Loop an animated GIF you upload", category: "canvas", keywords: "animation upload loop" },
+  { id: "paint", label: "Paint", blurb: "Draw pixel art right on the grid", category: "canvas", keywords: "draw pixel art brush doodle" },
+  { id: "plasma", label: "Plasma", blurb: "Soft, drifting waves of colour", category: "ambient", keywords: "sine waves colour" },
+  { id: "warp", label: "Warp", blurb: "Flowing, marbled noise", category: "ambient", keywords: "noise flow marble domain" },
+  { id: "fire", label: "Fire", blurb: "A crackling fireplace", category: "ambient", keywords: "flame fireplace cozy" },
+  { id: "rain", label: "Digital rain", blurb: "Falling streams of green code", category: "ambient", keywords: "matrix code streams" },
+  { id: "starfield", label: "Starfield", blurb: "Flying through the stars", category: "ambient", keywords: "space stars warp hyperspace" },
+  { id: "lava", label: "Lava lamp", blurb: "Slow, gooey blobs rising and falling", category: "ambient", keywords: "lava lamp metaballs blobs" },
+  { id: "fx", label: "Demo effects", blurb: "Classic demoscene tunnels, twisters and more", category: "ambient", keywords: "demoscene tunnel rotozoom julia black hole" },
+  { id: "fireworks", label: "Fireworks", blurb: "Shells bursting into peonies, rings and willows", category: "ambient", keywords: "celebration party new year bursts sparks" },
+  { id: "aquarium", label: "Aquarium", blurb: "A pixel fish tank lit by the time of day", category: "ambient", keywords: "fish tank ocean reef sea water" },
+  { id: "city", label: "Night city", blurb: "A skyline whose windows follow the real clock", category: "ambient", keywords: "skyline buildings windows traffic town night" },
+  { id: "shapes", label: "3D shapes", blurb: "Spinning wireframe cubes and friends", category: "ambient", keywords: "cube wireframe 3d torus hypercube" },
+  { id: "life", label: "Game of Life", blurb: "Conway's cells being born and dying", category: "lab", keywords: "conway cellular automaton" },
+  { id: "physarum", label: "Slime mould", blurb: "Glowing vein networks that grow", category: "lab", keywords: "physarum veins network organic" },
+  { id: "rd", label: "Turing patterns", blurb: "Coral and fingerprint patterns forming", category: "lab", keywords: "reaction diffusion gray scott coral turing" },
+  { id: "fluid", label: "Fluid", blurb: "Two colours of ink swirling in water", category: "lab", keywords: "ink smoke swirl" },
+  { id: "sand", label: "Sand", blurb: "Falling grains piling up like an hourglass", category: "lab", keywords: "hourglass grains particles" },
+  { id: "swarm", label: "Swarm", blurb: "A flock of birds leaving light trails", category: "lab", keywords: "boids flock birds" },
+  { id: "maze", label: "Maze", blurb: "A maze carves itself, then gets solved", category: "lab", keywords: "labyrinth solve path backtracker prim kruskal" },
+  { id: "sort", label: "Sorting", blurb: "Ten algorithms sorting 64 bars, live", category: "lab", keywords: "algorithm bubble quick merge heap bars sort" },
+  { id: "test", label: "Test pattern", blurb: "Colour bars and grids to check the panel", category: "diag", keywords: "diagnostic bars debug" },
 ];
+
+/** Metadata for a mode id (unknown ids fall back to the first entry). */
+export const modeMeta = (id: PanelMode): ModeMeta =>
+  MODES.find((m) => m.id === id) ?? MODES[0];

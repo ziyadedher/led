@@ -1,18 +1,11 @@
 "use client";
 
-import { FOCUS_RING, MicroLabel, PixelValue } from "./ui";
+import { FOCUS_RING, MicroLabel } from "./ui";
 
 /**
- * Shared labeled slider. Replaces the hand-rolled `pct` slider +
- * preset-chip rows duplicated across shapes / gif / life. The native
- * `<input type=range>` carries the keyboard model (arrows step, the
- * thumb takes focus) so this is keyboard-operable for free; the
- * `.fader` class (globals.css) draws the LED-orange filled track.
- *
- * `label` is plain text — the `::` sigil is rendered here so callers
- * can't drift the prefix. `presets` renders snap chips below the
- * slider. `format` controls the right-aligned value readout;
- * `endpoints` labels the slider extremes (e.g. slow/fast, wire/solid).
+ * Shared labeled slider. The native `<input type=range>` carries the
+ * keyboard model; `.fader` (globals.css) draws the track/thumb and
+ * grows the hit area on touch. `presets` renders snap chips.
  */
 export function Fader({
   label,
@@ -26,6 +19,7 @@ export function Fader({
   presets,
   presetLabel = (v) => `${v}`,
   ariaLabel,
+  disabled,
 }: {
   label: string;
   value: number;
@@ -33,64 +27,62 @@ export function Fader({
   max: number;
   step?: number;
   onChange: (next: number) => void;
-  /** Right-aligned readout of the current value. */
   format?: (v: number) => string;
-  /** Labels for the slider extremes, e.g. ["slow", "fast"]. */
   endpoints?: [string, string];
-  /** Snap-to values rendered as chips below the slider. */
   presets?: number[];
-  /** Chip text for a preset value. */
   presetLabel?: (v: number) => string;
   ariaLabel?: string;
+  disabled?: boolean;
 }) {
   const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-3">
         <MicroLabel>{label}</MicroLabel>
-        <PixelValue className="text-(--color-text)">{format(value)}</PixelValue>
+        <span className="font-display text-[15px] tabular-nums text-(--color-accent-deep)">
+          {format(value)}
+        </span>
       </div>
 
-      <div className="flex items-center gap-3">
-        {endpoints ? (
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
-            {endpoints[0]}
-          </span>
-        ) : null}
+      {/* Endpoint words sit under the track, so long ones ("hyperspace",
+          "murmuration") never squeeze the slider or overflow the card. */}
+      <div>
         <input
           type="range"
           min={min}
           max={max}
           step={step}
           value={value}
+          disabled={disabled}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="fader flex-1"
+          className="fader w-full"
           style={{ ["--fader-pos" as string]: `${pct}%` } as React.CSSProperties}
           aria-label={ariaLabel ?? label}
+          aria-valuetext={format(value)}
         />
         {endpoints ? (
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
-            {endpoints[1]}
-          </span>
+          <div aria-hidden className="mt-0.5 flex justify-between gap-3 text-[12px] text-(--color-text-faint)">
+            <span className="truncate">{capitalize(endpoints[0])}</span>
+            <span className="truncate text-right">{capitalize(endpoints[1])}</span>
+          </div>
         ) : null}
       </div>
 
       {presets && presets.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {presets.map((p) => {
             const active = Math.abs(value - p) < 0.01;
             return (
               <button
                 key={p}
                 type="button"
+                disabled={disabled}
+                aria-pressed={active}
                 onClick={() => onChange(p)}
                 className={[
-                  "border px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.25em] transition-colors",
+                  "pg-option min-h-8 min-w-11 px-3 text-[13px] tabular-nums coarse:min-h-10",
                   FOCUS_RING,
-                  active
-                    ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent)"
-                    : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)",
                 ].join(" ")}
               >
                 {presetLabel(p)}
@@ -102,3 +94,5 @@ export function Fader({
     </div>
   );
 }
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
