@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { panels, type PanelMode } from "@/utils/actions";
+import { pushToast } from "@/utils/toast";
 
 export type DebouncedConfigWriter<C> = {
   /** Stage a config and (re)arm the debounce timer. */
@@ -81,6 +82,10 @@ export function useDebouncedSetMode<C>(
         // The local draft keeps the user's edit; surface the divergence
         // for diagnostics rather than failing silently forever.
         console.error("debounced mode_config write failed", err);
+        pushToast("Couldn't save that change to the panel.", {
+          tone: "error",
+          key: "mode-config-write",
+        });
       });
   };
 
