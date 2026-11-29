@@ -344,7 +344,7 @@ export default function Page() {
           {/* Stage: the preview. Sticky viewfinder on phones. */}
           <section
             aria-label="Preview"
-            className="sticky top-[calc(56px+env(safe-area-inset-top))] z-20 bg-(--color-bg)/80 px-4 pt-3 pb-3 backdrop-blur-xl lg:static lg:flex lg:flex-col lg:items-center lg:justify-center lg:overflow-y-auto lg:bg-transparent lg:px-8 lg:py-6 lg:backdrop-blur-none"
+            className="sticky top-[calc(56px+env(safe-area-inset-top))] z-20 bg-(--color-bg)/80 px-4 pt-3 pb-3 backdrop-blur-xl lg:static lg:flex lg:flex-col lg:items-center lg:justify-center-safe lg:overflow-y-auto lg:bg-transparent lg:px-8 lg:py-6 lg:backdrop-blur-none"
           >
             {activePanel ? (
               <div
