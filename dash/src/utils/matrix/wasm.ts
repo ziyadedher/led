@@ -16,6 +16,12 @@ export const ROWS = 64;
 export type WasmRenderer = {
   setSceneJson(json: string): void;
   tick(nowMs: number): Uint8Array;
+  /**
+   * Patch the time-of-day scenes' millisecond `now` in place (no-op for
+   * other modes and while paused/off). Optional so an older cached
+   * module without the export degrades to 1 Hz updates.
+   */
+  setLocalTime?(hour: number, minute: number, second: number, millis: number): void;
   free(): void;
 };
 type WasmModule = { Renderer: new (w: number, h: number) => WasmRenderer };

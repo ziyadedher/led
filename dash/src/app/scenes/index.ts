@@ -26,6 +26,12 @@
  *     STATIC_WIRE in components/MatrixPreview.tsx (default: animated).
  *  7. Bump the poster cache VERSION in utils/matrix/posters.ts if you
  *     change an existing scene's default look.
+ *  8. Time-of-day scenes (buildFrame samples the clock): add the id to
+ *     TIME_MODES in utils/matrix/timeModes.ts. If the scene reads
+ *     millisecond `now`, also handle it in wasm-sim's setLocalTime
+ *     and in `localTimeZone` in utils/matrix/timeModes.ts.
+ *  9. Optional: a no-WASM approximation in utils/matrix/fallback.ts
+ *     (otherwise the preview shows a labelled placeholder there).
  * Outside the dash: display-core + driver arms, the MCP route's
  * set_mode enum/schema, and a `wasm-pack build` of dash/wasm-sim.
  */
@@ -55,7 +61,19 @@ import { parseStarfieldConfig, StarfieldComposer } from "./starfield";
 import { parseSwarmConfig, SwarmComposer } from "./swarm";
 import { parseTestConfig, TestComposer } from "./test";
 import { parseWarpConfig, WarpComposer } from "./warp";
+import { aquariumSceneFromConfig, AquariumComposer, parseAquariumConfig } from "./aquarium";
+import { citySceneFromConfig, CityComposer, parseCityConfig } from "./city";
+import { FireworksComposer, parseFireworksConfig } from "./fireworks";
+import { MazeComposer, parseMazeConfig } from "./maze";
+import { parseSortConfig, SortComposer } from "./sort";
+import { parseTetrisConfig, TetrisComposer, tetrisSceneFromConfig } from "./tetris";
 import type {
+  AquariumSceneConfig,
+  CitySceneConfig,
+  FireworksSceneConfig,
+  MazeSceneConfig,
+  SortSceneConfig,
+  TetrisSceneConfig,
   ClockSceneConfig,
   FireSceneConfig,
   GifSceneConfig,
@@ -312,6 +330,45 @@ export const SCENES: Record<PanelMode, SceneRegistration> = {
     parseSwarmConfig,
     (config) => ({ Swarm: config }),
     SwarmComposer,
+  ),
+
+  // Third wave. Tetris/aquarium/city are time-injected (local time in
+  // the configured zone; the preview re-injects it every frame via
+  // setLocalTime). Fireworks is stateless; maze/sort are SimHost sims.
+  tetris: scene<TetrisSceneConfig>(
+    parseTetrisConfig,
+    (config) => ({ Tetris: tetrisSceneFromConfig(config) }),
+    TetrisComposer,
+  ),
+
+  fireworks: scene<FireworksSceneConfig>(
+    parseFireworksConfig,
+    (config) => ({ Fireworks: config }),
+    FireworksComposer,
+  ),
+
+  aquarium: scene<AquariumSceneConfig>(
+    parseAquariumConfig,
+    (config) => ({ Aquarium: aquariumSceneFromConfig(config) }),
+    AquariumComposer,
+  ),
+
+  city: scene<CitySceneConfig>(
+    parseCityConfig,
+    (config) => ({ City: citySceneFromConfig(config) }),
+    CityComposer,
+  ),
+
+  maze: scene<MazeSceneConfig>(
+    parseMazeConfig,
+    (config) => ({ Maze: config }),
+    MazeComposer,
+  ),
+
+  sort: scene<SortSceneConfig>(
+    parseSortConfig,
+    (config) => ({ Sort: config }),
+    SortComposer,
   ),
 
   test: scene<TestSceneConfig>(

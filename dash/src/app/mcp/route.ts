@@ -32,6 +32,12 @@ import {
   DEFAULT_SWARM_CONFIG,
   DEFAULT_TEST_CONFIG,
   DEFAULT_WARP_CONFIG,
+  DEFAULT_TETRIS_CONFIG,
+  DEFAULT_FIREWORKS_CONFIG,
+  DEFAULT_AQUARIUM_CONFIG,
+  DEFAULT_CITY_CONFIG,
+  DEFAULT_MAZE_CONFIG,
+  DEFAULT_SORT_CONFIG,
   MODES,
 } from "@/app/scenes/types";
 import type { Database } from "@/types/supabase";
@@ -345,6 +351,87 @@ const SwarmConfig = z
   })
   .optional();
 
+// Third-wave scenes. Ranges mirror the Rust clamps in
+// display_core::frames::{tetris,fireworks,aquarium,city,maze,sort} and
+// the dash parse*Config helpers.
+const TetrisConfig = z
+  .object({
+    palette: z.enum(["Classic", "Neon", "Pastel", "Mono"]).optional(),
+    color: Rgb.optional().describe("Block color; used by the Mono palette only."),
+    cell: z.number().int().min(2).max(3).optional(),
+    format: z.enum(["H24", "H12"]).optional(),
+    speed: z.number().min(0.25).max(4).optional(),
+    seconds_bar: z.boolean().optional(),
+    timezone: z.string().nullable().optional(),
+  })
+  .optional();
+
+const FireworksConfig = z
+  .object({
+    density: z.number().min(0.25).max(3).optional(),
+    palette: z.enum(["Festive", "Gold", "Neon", "Rainbow"]).optional(),
+    shape: z
+      .enum(["Mix", "Peony", "Ring", "Willow", "Palm", "Heart", "Crackle"])
+      .optional(),
+    finale_minutes: z.number().int().min(0).max(120).optional(),
+    ground: z.boolean().optional(),
+  })
+  .optional();
+
+const AquariumConfig = z
+  .object({
+    theme: z.enum(["Reef", "Lagoon", "Deep"]).optional(),
+    fish: z.number().int().min(0).max(12).optional(),
+    speed: z.number().min(0.25).max(3).optional(),
+    follow_daylight: z.boolean().optional(),
+    bubbles: z.boolean().optional(),
+    timezone: z.string().nullable().optional(),
+  })
+  .optional();
+
+const CityConfig = z
+  .object({
+    seed: z.number().int().min(0).max(4294967295).optional(),
+    theme: z.enum(["Classic", "Neon", "Snow"]).optional(),
+    traffic: z.boolean().optional(),
+    timelapse: z.boolean().optional(),
+    timezone: z.string().nullable().optional(),
+  })
+  .optional();
+
+const MazeConfig = z
+  .object({
+    algorithm: z.enum(["Cycle", "Backtracker", "Prim", "Kruskal"]).optional(),
+    solver: z.enum(["Flood", "Mouse"]).optional(),
+    palette: z.enum(["Rainbow", "Ice", "Ember"]).optional(),
+    speed: z.number().min(0.25).max(4).optional(),
+  })
+  .optional();
+
+const SortConfig = z
+  .object({
+    algorithm: z
+      .enum([
+        "Cycle",
+        "Bubble",
+        "Cocktail",
+        "Insertion",
+        "Selection",
+        "Shell",
+        "Comb",
+        "Quick",
+        "Heap",
+        "Merge",
+        "Radix",
+      ])
+      .optional(),
+    style: z.enum(["Bars", "Dots", "Wheel"]).optional(),
+    palette: z.enum(["Rainbow", "Ember", "Ice"]).optional(),
+    speed: z.number().min(0.25).max(4).optional(),
+    labels: z.boolean().optional(),
+  })
+  .optional();
+
 /* ─── handler ─────────────────────────────────────────────────────── */
 
 const handler = createMcpHandler(
@@ -633,6 +720,81 @@ const handler = createMcpHandler(
             },
             defaults: DEFAULT_SWARM_CONFIG,
           },
+          tetris: {
+            description:
+              "Tetris clock — falling tetrominoes rebuild HH:MM at every minute change; the board clears on the hour.",
+            schema: {
+              palette: "'Classic' | 'Neon' | 'Pastel' | 'Mono'",
+              color: "{ r, g, b } 0-255 (Mono palette only)",
+              cell: "integer 2-3 pixels per block (3 fills the width)",
+              format: "'H24' | 'H12'",
+              speed: "0.25-4 drop speed",
+              seconds_bar: "boolean — thin bar under the digits fills across the minute",
+              timezone: "IANA zone string, or null for the Pi's local time",
+            },
+            defaults: DEFAULT_TETRIS_CONFIG,
+          },
+          fireworks: {
+            description:
+              "Fireworks — shells burst into peonies, rings, willows, palms, hearts and crackle, with a periodic finale.",
+            schema: {
+              density: "0.25-3 launch rate",
+              palette: "'Festive' | 'Gold' | 'Neon' | 'Rainbow'",
+              shape: "'Mix' | 'Peony' | 'Ring' | 'Willow' | 'Palm' | 'Heart' | 'Crackle'",
+              finale_minutes: "integer 0-120 minutes between finales (0 = never)",
+              ground: "boolean — hill silhouette along the bottom",
+            },
+            defaults: DEFAULT_FIREWORKS_CONFIG,
+          },
+          aquarium: {
+            description:
+              "Aquarium — pixel fish tank whose lighting follows the time of day (dawn, golden hour, moonlit night).",
+            schema: {
+              theme: "'Reef' | 'Lagoon' | 'Deep'",
+              fish: "integer 0-12",
+              speed: "0.25-3 swim rate",
+              follow_daylight: "boolean — light follows the local clock (false = always day)",
+              bubbles: "boolean",
+              timezone: "IANA zone string, or null for the Pi's local time",
+            },
+            defaults: DEFAULT_AQUARIUM_CONFIG,
+          },
+          city: {
+            description:
+              "Night city — a seeded skyline whose windows, sky and traffic follow the real clock.",
+            schema: {
+              seed: "integer 0-4294967295 skyline seed",
+              theme: "'Classic' | 'Neon' | 'Snow'",
+              traffic: "boolean — cars following rush hours",
+              timelapse: "boolean — ignore the clock and run a full day every 4 minutes",
+              timezone: "IANA zone string, or null for the Pi's local time",
+            },
+            defaults: DEFAULT_CITY_CONFIG,
+          },
+          maze: {
+            description:
+              "Maze — a 31×31 maze carves itself live, gets solved, and its shortest path lights up.",
+            schema: {
+              algorithm: "'Cycle' | 'Backtracker' | 'Prim' | 'Kruskal' (changing restarts)",
+              solver: "'Flood' | 'Mouse' (changing restarts)",
+              palette: "'Rainbow' | 'Ice' | 'Ember'",
+              speed: "0.25-4 sim rate",
+            },
+            defaults: DEFAULT_MAZE_CONFIG,
+          },
+          sort: {
+            description:
+              "Sorting show — 64 shuffled values sorted live by ten algorithms (compares flash white, writes red).",
+            schema: {
+              algorithm:
+                "'Cycle' | 'Bubble' | 'Cocktail' | 'Insertion' | 'Selection' | 'Shell' | 'Comb' | 'Quick' | 'Heap' | 'Merge' | 'Radix' (changing restarts)",
+              style: "'Bars' | 'Dots' | 'Wheel'",
+              palette: "'Rainbow' | 'Ember' | 'Ice'",
+              speed: "0.25-4 sort rate",
+              labels: "boolean — show the algorithm's name as each run starts",
+            },
+            defaults: DEFAULT_SORT_CONFIG,
+          },
           image: {
             description:
               "Static 64×64 bitmap. Switch from the dashboard — bitmap uploads aren't supported over MCP.",
@@ -736,7 +898,7 @@ const handler = createMcpHandler(
       {
         title: "Switch panel mode",
         description:
-          "Switch a panel to a new mode. Valid modes via MCP: text, clock, pong, sky, life, shapes, plasma, warp, fire, rain, starfield, lava, fx, physarum, rd, fluid, sand, swarm, test (image/gif/paint require a bitmap upload from the dashboard). Pass mode_config matching the mode's schema (see list_modes); omitted fields fall back to mode defaults.",
+          "Switch a panel to a new mode. Valid modes via MCP: text, clock, pong, sky, tetris, life, shapes, plasma, warp, fire, rain, starfield, lava, fx, fireworks, aquarium, city, physarum, rd, fluid, sand, swarm, maze, sort, test (image/gif/paint require a bitmap upload from the dashboard). Pass mode_config matching the mode's schema (see list_modes); omitted fields fall back to mode defaults.",
         inputSchema: {
           name: z.string().min(1).describe("Panel name."),
           mode: z
@@ -759,6 +921,12 @@ const handler = createMcpHandler(
               "fluid",
               "sand",
               "swarm",
+              "tetris",
+              "fireworks",
+              "aquarium",
+              "city",
+              "maze",
+              "sort",
               "test",
             ])
             .describe("Target mode."),
@@ -784,6 +952,16 @@ const handler = createMcpHandler(
           fluid_config: FluidConfig.describe("Used only when mode='fluid'."),
           sand_config: SandConfig.describe("Used only when mode='sand'."),
           swarm_config: SwarmConfig.describe("Used only when mode='swarm'."),
+          tetris_config: TetrisConfig.describe("Used only when mode='tetris'."),
+          fireworks_config: FireworksConfig.describe(
+            "Used only when mode='fireworks'.",
+          ),
+          aquarium_config: AquariumConfig.describe(
+            "Used only when mode='aquarium'.",
+          ),
+          city_config: CityConfig.describe("Used only when mode='city'."),
+          maze_config: MazeConfig.describe("Used only when mode='maze'."),
+          sort_config: SortConfig.describe("Used only when mode='sort'."),
         },
         annotations: {
           readOnlyHint: false,
@@ -813,6 +991,12 @@ const handler = createMcpHandler(
         fluid_config,
         sand_config,
         swarm_config,
+        tetris_config,
+        fireworks_config,
+        aquarium_config,
+        city_config,
+        maze_config,
+        sort_config,
       }) => {
         const panel = await panelByName(name);
         if (!panel) return err(`No panel named '${name}'. Try list_panels.`);
@@ -860,6 +1044,24 @@ const handler = createMcpHandler(
           modeConfig = { ...DEFAULT_SAND_CONFIG, ...(sand_config ?? {}) };
         } else if (mode === "swarm") {
           modeConfig = { ...DEFAULT_SWARM_CONFIG, ...(swarm_config ?? {}) };
+        } else if (mode === "tetris") {
+          modeConfig = { ...DEFAULT_TETRIS_CONFIG, ...(tetris_config ?? {}) };
+        } else if (mode === "fireworks") {
+          modeConfig = {
+            ...DEFAULT_FIREWORKS_CONFIG,
+            ...(fireworks_config ?? {}),
+          };
+        } else if (mode === "aquarium") {
+          modeConfig = {
+            ...DEFAULT_AQUARIUM_CONFIG,
+            ...(aquarium_config ?? {}),
+          };
+        } else if (mode === "city") {
+          modeConfig = { ...DEFAULT_CITY_CONFIG, ...(city_config ?? {}) };
+        } else if (mode === "maze") {
+          modeConfig = { ...DEFAULT_MAZE_CONFIG, ...(maze_config ?? {}) };
+        } else if (mode === "sort") {
+          modeConfig = { ...DEFAULT_SORT_CONFIG, ...(sort_config ?? {}) };
         }
         // text: no config
 
@@ -1190,9 +1392,9 @@ const handler = createMcpHandler(
   {
     serverInfo: { name: "led-fleet", version: "1.0.0" },
     instructions: [
-      "MCP server for ziyad's LED matrix fleet (4× 64×64 RGB panels driven by Pi Zero W).",
+      "MCP server for ziyad's LED matrix fleet (64×64 RGB panels, each driven by a Raspberry Pi).",
       "",
-      "Each panel renders one mode at a time: text (scrolling messages queued via send_message), clock, pong (pong clock), sky (moon/sun/terminator), shapes (rotating 3D wireframes), plasma / warp / fire / rain / starfield / lava / fx (ambient procedural scenes), life / physarum / rd / fluid / sand / swarm (living simulations), test (diagnostic patterns), or one of the bitmap modes (image/gif/paint) which can't be set via MCP.",
+      "Each panel renders one mode at a time: text (scrolling messages queued via send_message), clock, pong (pong clock), tetris (tetris clock), sky (moon/sun/terminator), shapes (rotating 3D wireframes), plasma / warp / fire / rain / starfield / lava / fx / fireworks / aquarium / city (ambient procedural scenes; aquarium and city follow the time of day), life / physarum / rd / fluid / sand / swarm / maze / sort (living simulations and algorithm shows), test (diagnostic patterns), or one of the bitmap modes (image/gif/paint) which can't be set via MCP.",
       "",
       "Conventions:",
       "- Address panels by `name` (e.g. 'floater', 'office'). Always call list_panels first to discover names.",
@@ -1242,7 +1444,7 @@ export async function GET(): Promise<Response> {
     <li><code>list_messages</code> — text queue for a panel</li>
     <li><code>list_modes</code> — modes + config schemas</li>
     <li><code>send_message</code> — append text (panel must be in text mode)</li>
-    <li><code>set_mode</code> — text/clock/pong/sky/life/shapes/plasma/warp/fire/rain/starfield/lava/fx/physarum/rd/fluid/sand/swarm/test</li>
+    <li><code>set_mode</code> — text/clock/pong/tetris/sky/life/shapes/plasma/warp/fire/rain/starfield/lava/fx/fireworks/aquarium/city/physarum/rd/fluid/sand/swarm/maze/sort/test</li>
     <li><code>paint_pixels</code> — set 64×64 pixel art via sparse (x,y,r,g,b) list</li>
     <li><code>set_paused</code> — freeze/resume render loop</li>
     <li><code>set_off</code> — power-toggle: render fully black, mode + queue preserved</li>

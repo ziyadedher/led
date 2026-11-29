@@ -172,7 +172,7 @@ const AUTO_VALUE = "__AUTO__";
  * dropdown; this filters as you type. Empty value (`__AUTO__`)
  * means "follow Pi system local time".
  */
-function TimezoneSelect({
+export function TimezoneSelect({
   value,
   onChange,
 }: {

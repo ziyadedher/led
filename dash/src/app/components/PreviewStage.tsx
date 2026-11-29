@@ -11,10 +11,10 @@ import { type SCENES } from "@/app/scenes";
 import { defaultLifeConfig, type LifeSceneConfig } from "@/app/scenes/types";
 import { useLifeScene } from "@/app/scenes/life";
 import type { PanelIndexRow, PanelMode } from "@/utils/actions";
+import { TIME_MODES } from "@/utils/matrix/timeModes";
 import { useNow } from "@/utils/useNow";
 import { useReducedMotion } from "@/utils/useReducedMotion";
 
-const TIME_MODES = new Set<PanelMode>(["clock", "sky", "pong"]);
 
 /**
  * Builds the scene the preview renders and frames it with status
@@ -51,7 +51,10 @@ export function PreviewStage({
   ready: boolean;
 }) {
   const now = useNow(1_000);
-  const clockTick = TIME_MODES.has(mode) ? now : 0;
+  // Frozen while paused/off, mirroring the driver's freeze-on-pause
+  // for time-of-day scenes (the memo below then stops re-sampling).
+  const clockTick =
+    TIME_MODES.has(mode) && !panel.is_paused && !panel.is_off ? now : 0;
 
   const reducedMotion = useReducedMotion();
   const lifeConfig = mode === "life" ? (config as LifeSceneConfig) : FALLBACK_LIFE;

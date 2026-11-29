@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { fallbackFrame } from "./fallback";
 import { posterImage } from "./ledPainter";
+import { TIME_MODES } from "./timeModes";
 import { COLS, loadWasm, ROWS, wasmSupported } from "./wasm";
 
 import { SCENES } from "@/app/scenes";
@@ -22,7 +23,6 @@ import { LED_ORANGE } from "@/utils/color";
 
 const FLASH_OFF = { is_active: false, on_steps: 0, total_steps: 0 };
 const VERSION = "v2";
-const TIME_MODES = new Set<PanelMode>(["clock", "pong", "sky"]);
 
 /** How far (in 60/s steps) to advance before grabbing the poster. */
 const STEPS: Partial<Record<PanelMode, number>> = {
@@ -31,6 +31,10 @@ const STEPS: Partial<Record<PanelMode, number>> = {
   fluid: 600,
   sand: 1200,
   swarm: 400,
+  // Maze: deep into the carve; sort: mid-run with the bars half sorted.
+  maze: 1500,
+  sort: 420,
+  fireworks: 260,
   life: 0,
   text: 0,
   image: 0,

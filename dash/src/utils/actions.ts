@@ -314,6 +314,12 @@ export type PanelMode =
   | "fluid"
   | "sand"
   | "swarm"
+  | "tetris"
+  | "fireworks"
+  | "aquarium"
+  | "city"
+  | "maze"
+  | "sort"
   | "test";
 
 /**

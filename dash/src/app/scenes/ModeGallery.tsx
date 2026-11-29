@@ -9,7 +9,9 @@ import { EmptyState, FOCUS_RING, Kbd, Lamp, Spinner } from "@/app/components/ui"
 import type { PanelMode } from "@/utils/actions";
 import { LedPainter } from "@/utils/matrix/ledPainter";
 import { ensurePosters, sampleScene, sceneJson, usePosters } from "@/utils/matrix/posters";
+import { localTimeZone } from "@/utils/matrix/timeModes";
 import { loadWasm, wasmSupported, type WasmRenderer } from "@/utils/matrix/wasm";
+import { localTimeAt, zoneOffsetMs } from "@/utils/localTime";
 import { readRecents } from "@/utils/useModeSwitch";
 import { useReducedMotion } from "@/utils/useReducedMotion";
 
@@ -307,6 +309,7 @@ function LiveThumb({ mode }: { mode: PanelMode }) {
     const canvas = ref.current;
     if (!canvas) return;
     let renderer: WasmRenderer | null = null;
+    let tzOffset: number | null = null;
     let raf = 0;
     let cancelled = false;
     const painter = new LedPainter(canvas);
@@ -316,7 +319,10 @@ function LiveThumb({ mode }: { mode: PanelMode }) {
       if (cancelled || !mod) return;
       try {
         renderer = new mod.Renderer(64, 64);
-        renderer.setSceneJson(sceneJson(sampleScene(mode)));
+        const scene = sampleScene(mode);
+        const tz = localTimeZone(scene);
+        tzOffset = tz === undefined ? null : zoneOffsetMs(tz);
+        renderer.setSceneJson(sceneJson(scene));
         // Warm sims up so the card doesn't start from a blank field.
         let t = 0;
         renderer.tick(t);
@@ -330,6 +336,10 @@ function LiveThumb({ mode }: { mode: PanelMode }) {
         if (now - last < 32) return;
         last = now;
         try {
+          if (tzOffset !== null && renderer!.setLocalTime) {
+            const t = localTimeAt(tzOffset);
+            renderer!.setLocalTime(t.hour, t.minute, t.second, t.millis);
+          }
           painter.draw(renderer!.tick(performance.now()), { glow: false });
         } catch {
           cancelAnimationFrame(raf);

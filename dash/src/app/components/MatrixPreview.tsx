@@ -15,6 +15,7 @@ import { entries as entriesActions } from "@/utils/actions";
 import { LED_ORANGE } from "@/utils/color";
 import { fallbackAnimated, fallbackFrame } from "@/utils/matrix/fallback";
 import { LedPainter } from "@/utils/matrix/ledPainter";
+import { localTimeZone } from "@/utils/matrix/timeModes";
 import {
   COLS,
   loadWasm,
@@ -22,6 +23,7 @@ import {
   wasmSupported,
   type WasmRenderer,
 } from "@/utils/matrix/wasm";
+import { localTimeAt, zoneOffsetMs } from "@/utils/localTime";
 import { useReducedMotion } from "@/utils/useReducedMotion";
 
 // Mirrors display_core::Scene — the wrapper passed to WASM render.
@@ -305,8 +307,14 @@ export function MatrixPreview({
 
   // Render loop.
   const frameRef = useRef(frame);
+  // Zone offset for scenes that take a per-frame millisecond `now`
+  // (tetris/aquarium/city); null for every other mode. Recomputed when
+  // the frame is rebuilt (~1 Hz for these), so DST shifts land.
+  const tzOffsetRef = useRef<number | null>(null);
   useEffect(() => {
     frameRef.current = frame;
+    const tz = localTimeZone(frame.mode);
+    tzOffsetRef.current = tz === undefined ? null : zoneOffsetMs(tz);
   }, [frame]);
 
   useEffect(() => {
@@ -317,6 +325,11 @@ export function MatrixPreview({
       const r = rendererRef.current;
       let px: Uint8Array | null = null;
       try {
+        const offset = tzOffsetRef.current;
+        if (r && offset !== null && r.setLocalTime) {
+          const t = localTimeAt(offset);
+          r.setLocalTime(t.hour, t.minute, t.second, t.millis);
+        }
         px = r ? r.tick(now) : null;
       } catch {
         px = null;

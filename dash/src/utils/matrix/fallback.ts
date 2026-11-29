@@ -22,7 +22,7 @@ export function fallbackAnimated(mode: Mode): boolean {
     return mode.Text.entries.some(
       (e) => e.options.marquee.speed > 0 || "Rainbow" in e.options.color,
     );
-  return "Clock" in mode || "Pong" in mode;
+  return "Clock" in mode || "Pong" in mode || "Tetris" in mode;
 }
 
 /** Render an approximate frame, or null if this mode has no fallback. */
@@ -192,8 +192,132 @@ export function fallbackFrame(mode: Mode, tMs: number): Uint8ClampedArray | null
     }
     return out;
   }
+  if ("Tetris" in mode) {
+    const { now, format, palette, color } = mode.Tetris;
+    const live = new Date();
+    const h = now ? now.hour : live.getHours();
+    const m = now ? now.minute : live.getMinutes();
+    const hh = format === "H12" ? ((h + 11) % 12) + 1 : h;
+    const label = `${String(hh).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    const stops = palette === "Mono" ? [color, color] : TETRIS_STOPS[palette] ?? TETRIS_STOPS.Classic;
+    const w = measure(label, 16);
+    drawText(out, label, Math.floor((COLS - w) / 2), 22, 16, (x) => ramp(stops, x / COLS));
+    for (let x = 0; x < COLS; x++) set(out, x, 46, { r: 40, g: 40, b: 48 });
+    return out;
+  }
+  if ("Fireworks" in mode) {
+    const stops = PALETTES[mode.Fireworks.palette === "Neon" ? "Aurora" : mode.Fireworks.palette === "Gold" ? "Ember" : "Rainbow"];
+    const bursts = [
+      [18, 16, 11],
+      [44, 22, 13],
+      [30, 36, 8],
+    ];
+    bursts.forEach(([cx, cy, r], bi) => {
+      const c = ramp(stops, (bi + 0.5) / bursts.length);
+      for (let k = 0; k < 18; k++) {
+        const a = (k / 18) * Math.PI * 2;
+        for (let d = r * 0.4; d <= r; d += 1.5) set(out, cx + Math.cos(a) * d, cy + Math.sin(a) * d, scale(c, d / r));
+      }
+    });
+    if (mode.Fireworks.ground)
+      for (let x = 0; x < COLS; x++) {
+        const top = 56 + Math.round(3 * Math.sin(x / 9) + 2 * Math.sin(x / 4));
+        for (let y = top; y < ROWS; y++) set(out, x, y, { r: 8, g: 6, b: 14 });
+      }
+    return out;
+  }
+  if ("Aquarium" in mode) {
+    const deep = mode.Aquarium.theme === "Deep";
+    const top = deep ? { r: 2, g: 8, b: 30 } : mode.Aquarium.theme === "Lagoon" ? { r: 30, g: 170, b: 190 } : { r: 20, g: 90, b: 180 };
+    const bottom = deep ? { r: 0, g: 2, b: 10 } : { r: 5, g: 30, b: 80 };
+    for (let y = 0; y < ROWS; y++)
+      for (let x = 0; x < COLS; x++) set(out, x, y, ramp([top, bottom], y / ROWS));
+    for (let x = 0; x < COLS; x++)
+      for (let y = 58 + Math.round(Math.sin(x / 6)); y < ROWS; y++) set(out, x, y, { r: 190, g: 160, b: 100 });
+    const fishColors: Rgb[] = [
+      { r: 255, g: 140, b: 30 },
+      { r: 255, g: 230, b: 60 },
+      { r: 90, g: 200, b: 255 },
+      { r: 255, g: 90, b: 140 },
+    ];
+    for (let i = 0; i < Math.min(12, mode.Aquarium.fish); i++) {
+      const fx = 6 + Math.floor(hash(i, 3) * 50);
+      const fy = 8 + Math.floor(hash(i, 7) * 42);
+      const c = fishColors[i % fishColors.length];
+      for (let dx = 0; dx < 5; dx++) for (let dy = -1; dy <= 1; dy++) if (dx > 0 || dy === 0) set(out, fx + dx, fy + dy, c);
+      set(out, fx - 1, fy - 1, c);
+      set(out, fx - 1, fy + 1, c);
+    }
+    return out;
+  }
+  if ("City" in mode) {
+    const { seed, theme } = mode.City;
+    const sky = theme === "Neon" ? [{ r: 30, g: 0, b: 50 }, { r: 90, g: 10, b: 90 }] : theme === "Snow" ? [{ r: 10, g: 14, b: 30 }, { r: 40, g: 50, b: 80 }] : [{ r: 2, g: 4, b: 20 }, { r: 20, g: 24, b: 60 }];
+    const lit = theme === "Neon" ? { r: 255, g: 60, b: 200 } : { r: 255, g: 200, b: 110 };
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) set(out, x, y, ramp(sky, y / ROWS));
+    for (let x = 0; x < COLS; x++) if (hash(x, seed % 997) > 0.9) set(out, x, Math.floor(hash(seed, x) * 24), { r: 200, g: 200, b: 220 });
+    let x = 0;
+    for (let b = 0; x < COLS; b++) {
+      const w = 5 + Math.floor(hash(b, seed) * 7);
+      const top = 22 + Math.floor(hash(seed, b) * 26);
+      for (let bx = x; bx < Math.min(COLS, x + w - 1); bx++)
+        for (let y = top; y < ROWS; y++) {
+          const isLit = (bx - x) % 2 === 1 && (y - top) % 3 === 1 && hash(bx, y + seed) > 0.55;
+          set(out, bx, y, isLit ? lit : { r: 8, g: 8, b: 14 });
+        }
+      if (theme === "Snow") for (let bx = x; bx < Math.min(COLS, x + w - 1); bx++) set(out, bx, top, { r: 230, g: 235, b: 255 });
+      x += w;
+    }
+    return out;
+  }
+  if ("Maze" in mode) {
+    const stops = mode.Maze.palette === "Ice" ? PALETTES.Ocean : mode.Maze.palette === "Ember" ? PALETTES.Ember : PALETTES.Rainbow;
+    // Binary-tree maze on a 31×31 grid of 2px cells (1px walls).
+    for (let cy = 0; cy < 31; cy++)
+      for (let cx = 0; cx < 31; cx++) {
+        const c = ramp(stops, (cx + cy) / 62);
+        const px = 1 + cx * 2;
+        const py = 1 + cy * 2;
+        set(out, px, py, c);
+        const north = cy > 0 && (cx === 30 || hash(cx, cy) < 0.5);
+        if (north) set(out, px, py - 1, c);
+        else if (cx < 30) set(out, px + 1, py, c);
+      }
+    return out;
+  }
+  if ("Sort" in mode) {
+    const stops = mode.Sort.palette === "Ice" ? PALETTES.Ocean : mode.Sort.palette === "Ember" ? PALETTES.Ember : PALETTES.Rainbow;
+    for (let x = 0; x < COLS; x++) {
+      // Left half sorted, right half still shuffled.
+      const v = x < 32 ? x : Math.floor(hash(x, 11) * 64);
+      const c = ramp(stops, v / 64);
+      if (mode.Sort.style === "Dots") set(out, x, 63 - v, c);
+      else for (let y = 63 - v; y < ROWS; y++) set(out, x, y, c);
+    }
+    return out;
+  }
   return null;
 }
+
+const TETRIS_STOPS: Record<string, Rgb[]> = {
+  Classic: [
+    { r: 0, g: 240, b: 240 },
+    { r: 240, g: 240, b: 0 },
+    { r: 160, g: 0, b: 240 },
+    { r: 0, g: 240, b: 0 },
+    { r: 240, g: 0, b: 0 },
+  ],
+  Neon: [
+    { r: 255, g: 40, b: 200 },
+    { r: 40, g: 255, b: 230 },
+    { r: 180, g: 255, b: 40 },
+  ],
+  Pastel: [
+    { r: 255, g: 180, b: 200 },
+    { r: 180, g: 220, b: 255 },
+    { r: 200, g: 255, b: 200 },
+  ],
+};
 
 /* ── helpers ────────────────────────────────────────────────────── */
 
