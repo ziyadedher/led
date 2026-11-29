@@ -85,7 +85,7 @@ export function PanelControls({
           ariaLabel={`${pauseLabel} ${name}`}
           icon={panel.is_paused ? <PlayIcon className="h-4 w-4" /> : <PauseIcon className="h-4 w-4" />}
         />
-        <div className="flex min-w-[220px] flex-1 items-center rounded-full border border-(--color-border) bg-(--color-surface)/70 pr-4 pl-3.5">
+        <div className="flex min-h-11 min-w-[220px] flex-1 items-center rounded-(--radius-md) border-[1.5px] border-(--color-border) bg-(--color-surface) pr-4 pl-3.5 shadow-(--shadow-key)">
           <BrightnessControl
             panelId={panel.id}
             brightness={panel.brightness ?? 1}
@@ -105,9 +105,9 @@ export function PanelControls({
       ) : null}
       <nav
         aria-label={`${name} controls`}
-        className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-(--color-border) bg-(--color-bg)/92 px-2 pt-1.5 backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(10px+env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
+        <div className="pg-float mx-auto grid max-w-xl grid-cols-5 gap-1 rounded-(--radius-lg) p-2">
           <DockButton
             onClick={() => void setOff(!panel.is_off)}
             busy={busy === "power"}
@@ -169,12 +169,13 @@ function TransportButton({
   ariaLabel: string;
   icon: React.ReactNode;
 }) {
+  // Keys: "on" glows mint, off reads cherry, paused sunny; the label
+  // always says the state too.
   const toneCls = {
-    on: "border-(--color-accent)/60 bg-(--color-accent)/12 text-(--color-accent)",
-    danger: "border-(--color-danger)/50 bg-(--color-danger)/10 text-(--color-danger)",
-    amber: "border-(--color-amber)/50 bg-(--color-amber)/10 text-(--color-amber)",
-    neutral:
-      "border-(--color-border) bg-(--color-surface)/70 text-(--color-text-muted) hover:text-(--color-text) hover:border-(--color-border-strong)",
+    on: "[&>svg]:text-(--color-phosphor-text)",
+    danger: "text-(--color-danger)",
+    amber: "[&>svg]:text-(--color-amber-text)",
+    neutral: "",
   }[tone];
   return (
     <button
@@ -183,7 +184,7 @@ function TransportButton({
       aria-label={ariaLabel}
       aria-pressed={active}
       aria-busy={busy || undefined}
-      className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-[14px] font-semibold transition-colors ${toneCls} ${FOCUS_RING}`}
+      className={`pg-key ${toneCls} ${FOCUS_RING}`}
     >
       {busy ? <Spinner /> : icon}
       {label}
@@ -209,9 +210,9 @@ function DockButton({
   expanded?: boolean;
 }) {
   const toneCls = {
-    accent: "text-(--color-accent)",
+    accent: "text-(--color-text) [&>svg]:text-(--color-accent-deep) bg-(--color-surface-2)",
     danger: "text-(--color-danger)",
-    amber: "text-(--color-amber)",
+    amber: "text-(--color-text) [&>svg]:text-(--color-amber-text)",
     neutral: "text-(--color-text-muted)",
   }[tone];
   return (
@@ -221,10 +222,10 @@ function DockButton({
       aria-label={ariaLabel}
       aria-busy={busy || undefined}
       aria-expanded={expanded}
-      className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-[14px] transition-colors active:bg-(--color-surface-3) ${toneCls} ${FOCUS_RING}`}
+      className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-(--radius-md) transition-[background-color,transform] active:translate-y-px active:bg-(--color-surface-3) ${toneCls} ${FOCUS_RING}`}
     >
       {busy ? <Spinner className="h-5 w-5" /> : icon}
-      <span className="text-[11.5px] font-semibold tabular-nums">{label}</span>
+      <span className="text-[12px] font-bold tabular-nums">{label}</span>
     </button>
   );
 }
@@ -256,9 +257,9 @@ function BrightnessPopover({
       ref={ref}
       role="group"
       aria-label="Brightness"
-      className="fixed inset-x-3 bottom-[calc(80px+env(safe-area-inset-bottom))] z-40 animate-[var(--animate-rise)] rounded-(--radius-card) border border-(--color-border-strong) bg-(--color-surface-2)/96 px-4 py-3 shadow-[0_20px_50px_-20px_rgb(0_0_0/0.95)] backdrop-blur-xl lg:hidden"
+      className="pg-float fixed inset-x-3 bottom-[calc(96px+env(safe-area-inset-bottom))] z-40 animate-[var(--animate-rise)] rounded-(--radius-lg) px-4 py-3 lg:hidden"
     >
-      <p className="mb-1 text-[13px] font-medium text-(--color-text-muted)">Brightness</p>
+      <p className="mb-1 text-[14px] font-bold text-(--color-text)">Brightness</p>
       {children}
     </div>
   );

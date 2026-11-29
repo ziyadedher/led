@@ -101,9 +101,9 @@ export class LedPainter {
     substrate.height = size;
     const s = substrate.getContext("2d");
     if (s) {
-      s.fillStyle = "#020202";
+      s.fillStyle = "#140c18";
       s.fillRect(0, 0, size, size);
-      s.fillStyle = "rgba(255,240,225,0.06)";
+      s.fillStyle = "rgba(255,255,255,0.05)";
       holes(s);
       s.fill();
     }
@@ -113,7 +113,7 @@ export class LedPainter {
     mask.height = size;
     const m = mask.getContext("2d");
     if (m) {
-      m.fillStyle = "#020202";
+      m.fillStyle = "#140c18";
       m.fillRect(0, 0, size, size);
       m.globalCompositeOperation = "destination-out";
       m.fillStyle = "#000";

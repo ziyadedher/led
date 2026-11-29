@@ -313,13 +313,13 @@ function bytesEqual(a: Uint8ClampedArray, b: Uint8ClampedArray): boolean {
 /* ─── canvas ──────────────────────────────────────────────────────── */
 
 // Canvas 2D can't consume CSS custom properties directly, so resolve
-// the surface token once and cache the string — the palette is static,
+// the screen token (the canvas is the panel's glass in both themes) once and cache the string — the palette is static,
 // and a getComputedStyle on every repaint would be wasted layout work.
 let cachedSurfaceColor: string | null = null;
 function canvasSurfaceColor(canvas: HTMLCanvasElement): string {
   cachedSurfaceColor ??=
-    getComputedStyle(canvas).getPropertyValue("--color-surface").trim() ||
-    "#0f0f12";
+    getComputedStyle(canvas).getPropertyValue("--color-screen").trim() ||
+    "#140c18";
   return cachedSurfaceColor;
 }
 
@@ -545,7 +545,7 @@ function PaintCanvas({
       aria-label="Paint canvas — arrow keys move the cursor, Enter or Space paints"
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className={`relative mx-auto aspect-square w-full max-w-[440px] overflow-hidden rounded-[12px] border border-(--color-border) bg-(--color-bg) ${FOCUS_RING}`}
+      className={`relative mx-auto aspect-square w-full max-w-[440px] overflow-hidden rounded-[18px] border-[10px] border-(--color-bezel) bg-(--color-screen) shadow-(--shadow-bezel) ${FOCUS_RING}`}
     >
       <canvas
         ref={canvasRef}
@@ -610,7 +610,7 @@ function ToolGroup({
               "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[13px] font-medium transition-colors coarse:min-h-10",
               `${FOCUS_RING} focus-visible:ring-inset`,
               active
-                ? "bg-(--color-accent)/15 text-(--color-accent)"
+                ? "bg-(--color-accent)/15 text-(--color-accent-deep)"
                 : "text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
             ].join(" ")}
           >

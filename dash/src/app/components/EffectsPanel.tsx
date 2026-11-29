@@ -68,7 +68,7 @@ export function EffectsPanel({
         </span>
       </div>
       {isForced ? (
-        <p className="text-[12px] text-(--color-amber)">
+        <p className="text-[12px] text-(--color-amber-text)">
           Long messages always scroll so they fit the panel.
         </p>
       ) : null}

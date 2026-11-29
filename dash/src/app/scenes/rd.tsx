@@ -102,7 +102,7 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
                   "border px-2.5 py-1.5 text-[12.5px] transition-colors",
                   FOCUS_RING,
                   active
-                    ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent)"
+                    ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent-deep)"
                     : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)",
                 ].join(" ")}
               >

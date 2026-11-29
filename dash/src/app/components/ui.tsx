@@ -16,7 +16,7 @@ export const FOCUS_RING =
 /** Section micro-label classes, for places that need the raw recipe
  * (e.g. as a <label htmlFor>). Prefer <MicroLabel>. */
 export const MICRO_LABEL_CLASS =
-  "font-sans text-[13px] font-medium text-(--color-text-muted)";
+  "font-sans text-[14px] font-bold text-(--color-text)";
 
 /** Quiet sentence-case group label (no caps, no tracking, no mono). */
 export const EYEBROW_CLASS = "text-[13px] font-medium text-(--color-text-faint)";
@@ -86,7 +86,7 @@ const LAMP_TONE: Record<LampTone, { bg: string; glow: string | null }> = {
   danger: { bg: "bg-(--color-danger)", glow: "var(--color-danger)" },
   faint: { bg: "bg-(--color-text-faint)", glow: null },
   // A dark LED: just its outline (offline panels).
-  unlit: { bg: "border border-(--color-text-faint) bg-transparent", glow: null },
+  unlit: { bg: "border-2 border-(--color-border-strong) bg-transparent", glow: null },
 };
 
 /** Round status LED. Decorative: state is always also spelled in text. */
@@ -106,12 +106,13 @@ export function Lamp({
     <span
       aria-hidden
       className={[
-        "inline-block h-2 w-2 shrink-0 rounded-full",
+        "inline-block h-2.5 w-2.5 shrink-0 rounded-full",
         t.bg,
         pulse ? "animate-pulse" : "",
         className ?? "",
       ].join(" ")}
-      style={glow && t.glow ? { boxShadow: `0 0 8px ${t.glow}` } : undefined}
+      // A bead with a soft halo of its own colour (Pocket Glow "Bead").
+      style={glow && t.glow ? { boxShadow: `0 0 0 3px color-mix(in srgb, ${t.glow} 30%, transparent)` } : undefined}
     />
   );
 }

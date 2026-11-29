@@ -55,7 +55,7 @@ export function UploadRow({
           FOCUS_RING,
         ].join(" ")}
       >
-        <span className="flex items-center gap-2 text-[14px] font-semibold text-(--color-accent) first-letter:uppercase">
+        <span className="flex items-center gap-2 text-[14px] font-semibold text-(--color-accent-deep) first-letter:uppercase">
           {busy ? (
             <Spinner />
           ) : (

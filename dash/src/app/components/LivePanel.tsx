@@ -109,7 +109,7 @@ export function LivePanel({
   const sheet = variant === "sheet";
   const tile = [
     "group relative flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-(--radius-control) border transition-[transform,border-color,background-color] duration-150 active:scale-[0.94]",
-    sheet ? "min-h-[84px] p-2" : "min-h-[52px] p-1.5",
+    sheet ? "min-h-[84px] p-1" : "min-h-[52px] p-0.5",
     FOCUS_RING,
   ].join(" ");
 
@@ -134,7 +134,7 @@ export function LivePanel({
             className={[
               "inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold transition-colors coarse:min-h-11",
               everywhere
-                ? "border-(--color-accent)/60 bg-(--color-accent)/12 text-(--color-accent)"
+                ? "border-(--color-accent)/60 bg-(--color-accent)/12 text-(--color-accent-deep)"
                 : "border-(--color-border) text-(--color-text-dim) hover:text-(--color-text)",
               FOCUS_RING,
             ].join(" ")}
@@ -161,13 +161,11 @@ export function LivePanel({
               title={sheet ? undefined : `${o.label} (${o.key})`}
               className={[
                 tile,
-                lit
-                  ? "border-(--color-accent)/70 bg-(--color-accent)/12"
-                  : "border-transparent hover:bg-(--color-surface-2)",
+                "border-transparent",
               ].join(" ")}
             >
               <span
-                className={`grid place-items-center rounded-[8px] bg-black/70 p-1.5 shadow-[inset_0_1px_6px_rgb(0_0_0/0.8)] transition-transform duration-200 ${lit ? "scale-110" : "can-hover:group-hover:scale-105"}`}
+                className={`${sheet ? "h-14 w-14" : "h-12 w-12"} grid place-items-center rounded-full bg-(--color-screen) shadow-[inset_0_0_0_3px_var(--color-bezel),0_3px_0_0_var(--color-bezel-edge)] transition-transform duration-100 group-active:translate-y-0.5 ${lit ? "scale-110" : "can-hover:group-hover:scale-105"}`}
               >
                 <PixelGlyph kind={o.kind} className={sheet ? "h-8 w-8" : "h-6 w-6"} />
               </span>
@@ -183,11 +181,7 @@ export function LivePanel({
               >
                 {lit ? "Sent" : o.label}
               </span>
-              {!sheet ? (
-                <span className="absolute top-1 right-1.5 hidden font-mono text-[10px] text-(--color-text-faint) xl:block">
-                  {o.key}
-                </span>
-              ) : null}
+
             </button>
           );
         })}
@@ -197,12 +191,12 @@ export function LivePanel({
           aria-label={`Doodle live on ${panel.name}`}
           aria-keyshortcuts={sheet ? undefined : "d"}
           title={sheet ? undefined : "Doodle (D)"}
-          className={`${tile} border-transparent hover:bg-(--color-surface-2)`}
+          className={`${tile} border-transparent`}
         >
-          <span className="grid place-items-center rounded-[8px] bg-black/70 p-1.5 shadow-[inset_0_1px_6px_rgb(0_0_0/0.8)]">
+          <span className={`${sheet ? "h-14 w-14" : "h-12 w-12"} grid place-items-center rounded-full bg-(--color-screen) shadow-[inset_0_0_0_3px_var(--color-bezel),0_3px_0_0_var(--color-bezel-edge)] transition-transform duration-100 group-active:translate-y-0.5`}>
             <PixelGlyph kind="doodle" className={sheet ? "h-8 w-8" : "h-6 w-6"} />
           </span>
-          <span className={sheet ? "text-[11.5px] font-semibold text-(--color-accent)" : "sr-only"}>Doodle</span>
+          <span className={sheet ? "text-[11.5px] font-semibold text-(--color-accent-deep)" : "sr-only"}>Doodle</span>
         </button>
       </div>
 
@@ -238,7 +232,7 @@ export function LivePanel({
       </form>
 
       {targetOffline ? (
-        <p className="text-[12.5px] text-(--color-amber)">
+        <p className="text-[12.5px] text-(--color-amber-text)">
           {panel.name} is offline, and reactions only play on panels that are on right now.
         </p>
       ) : sheet ? (

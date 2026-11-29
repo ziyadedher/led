@@ -67,10 +67,10 @@ function ToastCard({ toast }: { toast: ReturnType<typeof useToasts>[number] }) {
     toast.tone === "error"
       ? "text-(--color-danger)"
       : toast.tone === "success"
-        ? "text-(--color-phosphor)"
-        : "text-(--color-accent)";
+        ? "text-(--color-phosphor-text)"
+        : "text-(--color-sky)";
   return (
-    <div className="pointer-events-auto flex w-full max-w-lg animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-control) border border-(--color-border) bg-(--color-surface-3)/95 py-2 pr-2 pl-3.5 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)] backdrop-blur-md">
+    <div className="pg-float pointer-events-auto relative flex w-full max-w-lg animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-lg) py-2 pr-2 pl-3.5 before:absolute before:-top-[7px] before:left-7 before:h-3 before:w-3 before:rotate-45 before:rounded-tl-[3px] before:border-t-[1.5px] before:border-l-[1.5px] before:border-(--color-border) before:bg-(--color-surface)">
       <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone}`} />
       <p className="min-w-0 flex-1 text-[14px] text-(--color-text)">{toast.message}</p>
       {toast.action ? (
@@ -80,7 +80,7 @@ function ToastCard({ toast }: { toast: ReturnType<typeof useToasts>[number] }) {
             toast.action!.run();
             dismissToast(toast.id);
           }}
-          className={`min-h-9 shrink-0 rounded-[8px] px-3 text-[14px] font-semibold text-(--color-accent) hover:bg-(--color-accent)/10 coarse:min-h-11 ${FOCUS_RING}`}
+          className={`min-h-8 shrink-0 rounded-full bg-(--color-surface-2) px-3 text-[13px] font-extrabold text-(--color-accent-deep) coarse:min-h-10 ${FOCUS_RING}`}
         >
           {toast.action.label}
         </button>

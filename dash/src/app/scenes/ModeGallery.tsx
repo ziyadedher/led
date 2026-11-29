@@ -151,7 +151,7 @@ export function ModeGallery({
                     className={[
                       "flex min-h-11 shrink-0 items-center gap-2 rounded-full border py-1 pr-3.5 pl-1 text-[13px] font-medium transition-colors",
                       id === current
-                        ? "border-(--color-accent)/70 bg-(--color-accent)/10 text-(--color-accent)"
+                        ? "border-(--color-accent)/70 bg-(--color-accent)/10 text-(--color-accent-deep)"
                         : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)",
                       FOCUS_RING,
                     ].join(" ")}
@@ -247,11 +247,13 @@ function ModeCard({
         FOCUS_RING,
       ].join(" ")}
     >
+      {/* Pocket Glow ModeTile: the thumbnail as a sticker with a thick
+          cloud border; hover tilts it, the one on the panel is pink. */}
       <span
-        className={`relative block aspect-square w-full overflow-hidden rounded-(--radius-control) bg-black transition-shadow ${
+        className={`relative block aspect-square w-full overflow-hidden rounded-(--radius-md) border-4 bg-(--color-screen) transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none can-hover:group-hover:-translate-y-0.5 can-hover:group-hover:-rotate-2 ${
           active
-            ? "shadow-[0_0_0_2px_var(--color-accent),0_0_24px_-6px_var(--color-accent)]"
-            : "shadow-[0_0_0_1px_var(--color-hairline)] group-hover:shadow-[0_0_0_1px_var(--color-border-strong)]"
+            ? "border-(--color-accent) shadow-[0_0_0_1.5px_var(--color-accent-deep),0_3px_0_0_var(--color-accent-deep)]"
+            : "border-(--color-surface) shadow-[0_0_0_1.5px_var(--color-border),0_3px_0_0_var(--color-border)]"
         }`}
       >
         <span className="absolute inset-0 grid place-items-center">
@@ -274,21 +276,21 @@ function ModeCard({
           </span>
         </span>
         {active ? (
-          <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-semibold text-(--color-accent) backdrop-blur-sm">
-            <Lamp tone="accent" /> On panel
+          <span className="pg-sticker absolute top-2 left-2">
+            <Lamp tone="phosphor" glow={false} /> On panel
           </span>
         ) : null}
         {pending ? (
-          <span className="absolute inset-0 grid place-items-center bg-black/55 text-[12px] font-medium text-(--color-text)">
+          <span className="absolute inset-0 grid place-items-center bg-black/55 text-[12px] font-bold text-white">
             <span className="flex items-center gap-2">
               <Spinner /> Switching…
             </span>
           </span>
         ) : null}
       </span>
-      <span className="flex flex-1 flex-col gap-0.5 px-0.5 pt-2 pb-1">
+      <span className="flex flex-1 flex-col gap-0.5 px-0.5 pt-2.5 pb-1">
         <span
-          className={`text-[14px] leading-tight font-semibold ${active ? "text-(--color-accent)" : "text-(--color-text)"}`}
+          className={`text-[14px] leading-tight font-extrabold ${active ? "text-(--color-accent-deep)" : "text-(--color-text)"}`}
         >
           {meta.label}
         </span>

@@ -132,7 +132,7 @@ export function SunIcon({ className }: { className?: string }) {
     <svg
       aria-hidden
       viewBox="0 0 16 16"
-      className={className ?? "h-4 w-4 shrink-0 text-(--color-accent)"}
+      className={className ?? "h-4 w-4 shrink-0 text-(--color-accent-deep)"}
       fill="none"
       stroke="currentColor"
       strokeWidth={1.4}

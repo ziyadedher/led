@@ -120,19 +120,19 @@ export function PreviewStage({
           role="status"
           className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-4 sm:p-5 ${liftCaption ? "mb-9" : ""}`}
         >
-          <span className="max-w-full animate-[var(--animate-rise)] truncate rounded-full border border-(--color-accent)/40 bg-black/80 px-3 py-1 text-[12.5px] font-semibold text-(--color-text) backdrop-blur-md">
+          <span className="pg-sticker max-w-full animate-[var(--animate-rise)] truncate normal-case tracking-normal text-[12.5px]">
             {caption}
           </span>
         </p>
       ) : null}
       {compact ? null : (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-4 sm:p-5">
-          <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-black/70 px-2.5 py-1 text-[12px] font-semibold text-(--color-text) backdrop-blur-md">
-            <Lamp tone={lamp.tone} pulse={lamp.pulse} glow={state !== "off"} />
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-6 sm:p-7">
+          <span className="pg-sticker">
+            <Lamp tone={lamp.tone} glow={false} />
             {STATE_LABEL[state]}
           </span>
           {draft ? (
-            <span className="rounded-full border border-dashed border-(--color-accent)/70 bg-black/70 px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap text-(--color-accent) backdrop-blur-md">
+            <span className="pg-sticker pg-sticker--draft whitespace-nowrap">
               Draft
             </span>
           ) : null}

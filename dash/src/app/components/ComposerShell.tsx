@@ -31,7 +31,7 @@ export function ComposerShell({
     <section className="relative" aria-label={ariaLabel ?? title}>
       {heading ? (
         <header className="mb-3 flex items-baseline justify-between gap-3">
-          <h3 className="text-[15px] font-semibold text-(--color-text)">{heading}</h3>
+          <h3 className="text-[17px] font-extrabold text-(--color-text)">{heading}</h3>
           {status ? (
             <span role="status" className="min-w-0 truncate text-[13px] text-(--color-text-faint)">
               {status}
@@ -41,7 +41,7 @@ export function ComposerShell({
       ) : null}
 
       {padded ? (
-        <div className="divide-y divide-(--color-hairline) [&>*]:py-4 [&>*:first-child]:pt-0">{children}</div>
+        <div className="pg-stitch [&>*]:py-4 [&>*:first-child]:pt-0">{children}</div>
       ) : (
         children
       )}

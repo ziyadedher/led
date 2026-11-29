@@ -66,7 +66,7 @@ export const STATE_LAMP: Record<PanelState, { tone: LampTone; pulse?: boolean }>
   offline: { tone: "unlit" },
   off: { tone: "faint" },
   paused: { tone: "amber" },
-  live: { tone: "accent" },
+  live: { tone: "phosphor" },
 };
 
 const VERSION_NOTE: Record<VersionState, string | null> = {
@@ -139,7 +139,7 @@ export function PanelSwitcher({
       <div
         role="tablist"
         aria-label="Panel"
-        className="no-scrollbar fade-x -mx-4 flex gap-5 overflow-x-auto border-b border-(--color-hairline) px-4"
+        className="no-scrollbar fade-x -mx-4 flex gap-3 overflow-x-auto px-4 pt-1 pb-2"
       >
         {list.map((p, i) => {
           const active = p.id === panelId;
@@ -161,16 +161,18 @@ export function PanelSwitcher({
               onKeyDown={(e) => onKeyDown(e, i)}
               onClick={() => onChange(p.id)}
               className={[
-                // Plain text tabs; the selected one is underlined in lit orange.
-                "-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 text-[15px] font-medium transition-colors",
-                active
-                  ? "border-(--color-accent) text-(--color-text)"
-                  : "border-transparent text-(--color-text-dim)",
+                // Each panel as the little device it is, name underneath.
+                "flex w-[68px] shrink-0 flex-col items-center gap-1.5 rounded-(--radius-md) pt-1.5 pb-1 transition-colors",
+                active ? "bg-(--color-surface) shadow-(--shadow-key) ring-[1.5px] ring-(--color-border)" : "",
                 FOCUS_RING,
               ].join(" ")}
             >
-              <Lamp tone={lamp.tone} pulse={active && lamp.pulse} glow={state !== "off"} />
-              <span className={state === "offline" ? "text-(--color-text-dim)" : ""}>{p.name}</span>
+              <Device lamp={lamp.tone} glow={state !== "off"} />
+              <span
+                className={`max-w-full truncate px-1 text-[13px] font-extrabold ${active ? "text-(--color-text)" : "text-(--color-text-muted)"}`}
+              >
+                {p.name}
+              </span>
             </button>
           );
         })}
@@ -214,24 +216,18 @@ export function PanelSwitcher({
             onClick={() => onChange(p.id)}
             title={p.description || undefined}
             className={[
-              "group relative flex w-full items-start gap-3 rounded-(--radius-control) py-2.5 pr-2 pl-3 text-left transition-colors",
-              active ? "bg-(--color-surface-2)" : "hover:bg-(--color-surface)",
+              "group relative flex w-full items-center gap-3 rounded-(--radius-md) border-[1.5px] py-2.5 pr-3 pl-2.5 text-left transition-colors",
+              active
+                ? "border-(--color-border) bg-(--color-surface) shadow-(--shadow-key)"
+                : "border-transparent hover:bg-(--color-surface-2)",
               FOCUS_RING,
             ].join(" ")}
           >
-            {active ? (
-              <span
-                aria-hidden
-                className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-(--color-accent) shadow-[0_0_8px_var(--color-accent)]"
-              />
-            ) : null}
-            <span className="mt-[7px]">
-              <Lamp tone={lamp.tone} pulse={active && lamp.pulse} glow={state !== "off"} />
-            </span>
+            <Device lamp={lamp.tone} glow={state !== "off"} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
                 <span
-                  className={`min-w-0 flex-1 truncate text-[15px] ${active ? "font-semibold text-(--color-text)" : "font-medium text-(--color-text-muted)"}`}
+                  className="min-w-0 flex-1 truncate text-[15px] font-extrabold text-(--color-text)"
                 >
                   {p.name}
                 </span>
@@ -243,12 +239,24 @@ export function PanelSwitcher({
               </span>
               <span className="block truncate text-[13px] text-(--color-text-faint)">{detail}</span>
               {showVersion ? (
-                <span className="block text-[12.5px] text-(--color-amber)">Needs a driver update</span>
+                <span className="block text-[12.5px] text-(--color-amber-text)">Needs a driver update</span>
               ) : null}
             </span>
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** A panel as a tiny device: plum bezel, dark dotted screen, state bead. */
+function Device({ lamp, glow }: { lamp: LampTone; glow: boolean }) {
+  return (
+    <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-(--color-bezel) shadow-[0_2px_0_0_var(--color-bezel-edge)]">
+      <span className="h-7 w-7 rounded-[7px] bg-(--color-screen) bg-[radial-gradient(circle,rgb(255_255_255/0.08)_0.8px,transparent_1.2px)] bg-[length:4px_4px]" />
+      <span className="absolute -right-1 -bottom-1 rounded-full bg-(--color-bg) p-[2px]">
+        <Lamp tone={lamp} glow={glow} className="block" />
+      </span>
+    </span>
   );
 }

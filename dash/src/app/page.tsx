@@ -429,13 +429,13 @@ export default function Page() {
               if (textual && !window.matchMedia("(min-width: 1024px)").matches) setTyping(true);
             }}
             onBlur={() => setTyping(false)}
-            className="px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-hairline) lg:px-6 lg:pt-6 lg:pb-10"
+            className="px-4 pt-4 pb-[calc(112px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-hairline) lg:px-6 lg:pt-6 lg:pb-10"
           >
             {activePanel ? (
               <>
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="font-display text-[26px] leading-[1.1] font-semibold text-(--color-text)">
+                    <h2 className="font-display text-[28px] leading-[34px] text-(--color-text)">
                       {meta.label}
                     </h2>
                     <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
@@ -445,13 +445,13 @@ export default function Page() {
                     onClick={() => setGalleryOpen(true)}
                     className={`mt-1 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-(--color-border-strong) bg-(--color-surface-2) px-4 text-[14px] font-semibold text-(--color-text) hover:border-(--color-accent)/60 lg:hidden ${FOCUS_RING}`}
                   >
-                    <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent)" />
+                    <Squares2X2Icon aria-hidden className="h-4 w-4 text-(--color-accent-deep)" />
                     Change
                   </button>
                 </div>
 
                 {offline ? (
-                  <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber)">
+                  <p className="mb-4 rounded-(--radius-control) border border-(--color-amber)/30 bg-(--color-amber)/8 px-3 py-2.5 text-[13px] text-(--color-amber-text)">
                     {activePanel.name} is offline. Changes are saved and apply when it reconnects.
                   </p>
                 ) : activeMode !== "text" ? (
@@ -465,7 +465,7 @@ export default function Page() {
                 <div
                   role="tablist"
                   aria-label="Inspector"
-                  className="mb-5 hidden gap-6 border-b border-(--color-hairline) lg:flex"
+                  className="mb-5 hidden gap-2 lg:flex"
                 >
                   {(["settings", "modes"] as const).map((tab) => (
                     <button
@@ -485,10 +485,7 @@ export default function Page() {
                         }
                       }}
                       className={[
-                        "-mb-px flex min-h-10 items-center gap-2 border-b-2 text-[14px] font-medium transition-colors",
-                        inspectorTab === tab
-                          ? "border-(--color-accent) text-(--color-text)"
-                          : "border-transparent text-(--color-text-dim) hover:text-(--color-text)",
+                        "pg-option",
                         FOCUS_RING,
                       ].join(" ")}
                     >

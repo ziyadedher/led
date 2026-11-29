@@ -98,7 +98,7 @@ export function ShapesComposer({
                   FOCUS_RING,
                   "focus-visible:ring-inset",
                   active
-                    ? "bg-(--color-accent)/12 text-(--color-accent)"
+                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
                     : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
                 ].join(" ")}
               >
@@ -107,7 +107,7 @@ export function ShapesComposer({
                   className={[
                     "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border font-mono text-[15px] leading-none",
                     active
-                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent)"
+                      ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent-deep)"
                       : "border-(--color-border) bg-(--color-bg)/60 text-(--color-text-dim)",
                   ].join(" ")}
                 >
@@ -121,7 +121,7 @@ export function ShapesComposer({
                     className={[
                       "truncate text-[12.5px]",
                       active
-                        ? "text-(--color-accent)"
+                        ? "text-(--color-accent-deep)"
                         : "text-(--color-text-faint)",
                     ].join(" ")}
                   >

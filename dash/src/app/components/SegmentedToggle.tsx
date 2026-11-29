@@ -2,6 +2,8 @@
 
 import { useId, useRef } from "react";
 
+import { FOCUS_RING } from "./ui";
+
 export type SegmentOption<T extends string> = {
   id: T;
   label: string;
@@ -70,7 +72,7 @@ export function SegmentedToggle<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="flex max-w-full flex-wrap items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
+      className="flex max-w-full flex-wrap items-center gap-1.5"
     >
       {options.map((o, i) => {
         const active = o.id === value;
@@ -90,11 +92,8 @@ export function SegmentedToggle<T extends string>({
             className={[
               // flex-auto: when a long option list wraps, rows fill edge to edge
               // instead of leaving one ragged orphan.
-              "min-h-8 flex-auto rounded-[7px] px-3 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
-              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--color-accent)",
-              active
-                ? "bg-(--color-accent) text-(--color-accent-ink) shadow-[0_0_14px_-4px_var(--color-accent)]"
-                : "text-(--color-text-muted) hover:bg-(--color-surface-3) hover:text-(--color-text)",
+              "pg-option flex-auto first-letter:uppercase coarse:min-h-10",
+              FOCUS_RING,
             ].join(" ")}
           >
             {o.label}

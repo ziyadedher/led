@@ -229,7 +229,7 @@ export function TimezoneSelect({
         <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-(--radius-control) border border-(--color-border-strong) bg-(--color-surface-2) py-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)]">
           <ComboboxOption
             value={AUTO_VALUE}
-            className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent)"
+            className="cursor-pointer px-3 py-2 text-[12.5px] text-(--color-text-faint) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep)"
           >
             auto · system local
           </ComboboxOption>
@@ -237,7 +237,7 @@ export function TimezoneSelect({
             <ComboboxOption
               key={tz}
               value={tz}
-              className="cursor-pointer px-3 py-2 font-mono text-[12px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent) data-[selected]:text-(--color-accent)"
+              className="cursor-pointer px-3 py-2 font-mono text-[12px] text-(--color-text-muted) data-[focus]:bg-(--color-accent)/15 data-[focus]:text-(--color-accent-deep) data-[selected]:text-(--color-accent-deep)"
             >
               {tz}
             </ComboboxOption>

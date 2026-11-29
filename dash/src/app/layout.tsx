@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, JetBrains_Mono } from "next/font/google";
+import { JetBrains_Mono, M_PLUS_Rounded_1c, Mochiy_Pop_One } from "next/font/google";
 import React from "react";
 
 import "@/globals.css";
@@ -11,13 +11,19 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
-// One family, two voices: Archivo's width axis gives the wordmark and
-// mode names a wide, engraved-label feel (font-display) while body copy
-// stays at normal width. JetBrains Mono is kept for hex values only.
-const archivo = Archivo({
+// Pocket Glow type: a rounded body face and one bubbly display face for
+// the wordmark, mode names and readouts. JetBrains Mono: hex codes only.
+const rounded = M_PLUS_Rounded_1c({
   subsets: ["latin"],
-  axes: ["wdth"],
+  weight: ["500", "700", "800"],
   variable: "--font-body",
+  display: "swap",
+});
+
+const pop = Mochiy_Pop_One({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-pop",
   display: "swap",
 });
 
@@ -33,8 +39,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#191b1d",
-  colorScheme: "dark",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fff4f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#1f1526" },
+  ],
+  colorScheme: "light dark",
   // Draw under the notch / home indicator; the shell pads with
   // env(safe-area-inset-*) where it matters.
   viewportFit: "cover",
@@ -48,7 +57,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${jetbrainsMono.variable} ${archivo.variable}`}
+      className={`${jetbrainsMono.variable} ${rounded.variable} ${pop.variable}`}
     >
       <body className="font-sans antialiased">{children}</body>
     </html>

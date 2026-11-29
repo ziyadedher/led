@@ -33,11 +33,8 @@ export function AccentButton({
       aria-busy={busy || undefined}
       onClick={onClick}
       className={[
-        "group relative flex min-h-12 w-full items-center justify-center gap-2.5 overflow-hidden rounded-(--radius-control) px-5",
-        "bg-(--color-accent) text-[15px] font-semibold text-(--color-accent-ink)",
-        "shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-accent)_60%,white_10%)_inset,0_8px_24px_-10px_var(--color-accent)]",
-        "transition hover:brightness-110 active:translate-y-px active:brightness-95",
-        "disabled:bg-(--color-surface-3) disabled:text-(--color-text-faint) disabled:shadow-none disabled:hover:brightness-100",
+        // Pocket Glow primary key: bubblegum face pressing into its edge.
+        "pg-key pg-key--primary group relative min-h-12 w-full gap-2.5",
         FOCUS_RING,
       ].join(" ")}
     >
@@ -86,7 +83,7 @@ export function GhostButton({
     danger:
       "border-(--color-danger)/40 text-(--color-danger) hover:bg-(--color-danger)/10",
     accent:
-      "border-(--color-accent)/50 text-(--color-accent) hover:bg-(--color-accent)/10",
+      "border-(--color-accent)/50 text-(--color-accent-deep) hover:bg-(--color-accent)/10",
   }[tone];
   return (
     <button

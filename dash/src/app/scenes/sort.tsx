@@ -92,7 +92,7 @@ export function SortComposer({ panelId, config }: { panelId: string; config: Sor
                   FOCUS_RING,
                   "focus-visible:ring-inset",
                   active
-                    ? "bg-(--color-accent)/12 text-(--color-accent)"
+                    ? "bg-(--color-accent)/12 text-(--color-accent-deep)"
                     : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
                 ].join(" ")}
               >

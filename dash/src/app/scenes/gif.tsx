@@ -417,9 +417,9 @@ function Stat({
 }) {
   const valueClass =
     tone === "warn"
-      ? "text-(--color-amber)"
+      ? "text-(--color-amber-text)"
       : tone === "ok"
-        ? "text-(--color-phosphor)"
+        ? "text-(--color-phosphor-text)"
         : "text-(--color-text)";
   return (
     <div className="flex flex-col gap-0.5 bg-(--color-surface)/50 px-3 py-2">

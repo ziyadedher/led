@@ -75,7 +75,7 @@ export function TestComposer({
               <span
                 className={[
                   "font-mono text-[11px]",
-                  active ? "text-(--color-accent)" : "text-(--color-text)",
+                  active ? "text-(--color-accent-deep)" : "text-(--color-text)",
                 ].join(" ")}
               >
                 {p.label}

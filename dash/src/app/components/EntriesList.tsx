@@ -148,7 +148,7 @@ export function EntriesList() {
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3 text-[13px] text-(--color-text-dim)">
         <span>
-          <span className="font-semibold text-(--color-phosphor)">{visibleCount}</span> on the
+          <span className="font-semibold text-(--color-phosphor-text)">{visibleCount}</span> on the
           panel
           {items.length > visibleCount ? (
             <>
@@ -305,7 +305,7 @@ function Row({
           {text}
         </span>
         <span
-          className={`flex items-center gap-1.5 text-[11.5px] ${visible ? "text-(--color-phosphor)" : "text-(--color-text-faint)"}`}
+          className={`flex items-center gap-1.5 text-[11.5px] ${visible ? "text-(--color-phosphor-text)" : "text-(--color-text-faint)"}`}
         >
           {visible ? <Lamp tone="phosphor" glow={false} className="h-1.5 w-1.5" /> : null}#{index + 1} ·{" "}
           {visible ? "On the panel" : "Waiting"}

@@ -40,7 +40,7 @@ export function Fader({
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">
         <MicroLabel>{label}</MicroLabel>
-        <span className="font-mono text-[13px] font-medium tabular-nums text-(--color-text)">
+        <span className="font-display text-[15px] tabular-nums text-(--color-accent-deep)">
           {format(value)}
         </span>
       </div>
@@ -81,11 +81,8 @@ export function Fader({
                 aria-pressed={active}
                 onClick={() => onChange(p)}
                 className={[
-                  "min-h-8 min-w-11 rounded-full border px-3 font-mono text-[12px] tabular-nums transition-colors coarse:min-h-10",
+                  "pg-option min-h-8 min-w-11 px-3 text-[13px] tabular-nums coarse:min-h-10",
                   FOCUS_RING,
-                  active
-                    ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent)"
-                    : "border-(--color-border) text-(--color-text-muted) hover:border-(--color-border-strong) hover:text-(--color-text)",
                 ].join(" ")}
               >
                 {presetLabel(p)}

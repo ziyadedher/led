@@ -26,36 +26,27 @@ export function AppHeader({
   const rows = useMemo(() => data ?? [], [data]);
   const online = rows.filter((r) => !isOffline(r.last_seen, now)).length;
   return (
-    <header className="pt-safe z-30 border-b border-(--color-hairline) bg-(--color-bg)/90 backdrop-blur-xl">
+    <header className="pt-safe z-30 bg-(--color-bg)/85 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-3 px-4 lg:px-6">
-        {/* Wordmark, then the fleet itself: one LED per panel, lit when
-            that panel is online. The logo is the status. */}
-        <h1 className="flex min-w-0 items-baseline gap-3">
-          <span className="truncate font-display text-[16px] leading-none font-semibold text-(--color-text)">
+        {/* Wordmark: a 5×5 pixel heart lit in bubblegum, then the name. */}
+        <h1 className="flex min-w-0 items-center gap-2.5">
+          <PixelHeart />
+          <span className="truncate font-display text-[20px] leading-6 text-(--color-text)">
             ziyad&apos;s leds
           </span>
-          {rows.length > 0 ? (
-            <span
-              className="flex items-center gap-[5px] self-center"
-              role="img"
-              aria-label={`${online} of ${rows.length} panels online`}
-              title={`${online} of ${rows.length} panels online`}
-            >
-              {rows.map((r) =>
-                isOffline(r.last_seen, now) ? (
-                  <span key={r.id} className="h-[7px] w-[7px] rounded-full border border-(--color-border-strong)" />
-                ) : (
-                  <span
-                    key={r.id}
-                    className="h-[7px] w-[7px] rounded-full bg-(--color-accent) shadow-[0_0_6px_var(--color-accent)]"
-                  />
-                ),
-              )}
-            </span>
-          ) : null}
         </h1>
 
         <span className="flex-1" />
+
+        {rows.length > 0 ? (
+          <span className="hidden items-center gap-2 text-[13px] font-bold text-(--color-text-muted) sm:flex">
+            <span
+              aria-hidden
+              className={`h-2.5 w-2.5 rounded-full ${online > 0 ? "bg-(--color-phosphor) shadow-[0_0_0_3px_var(--color-phosphor-fade)]" : "border-2 border-(--color-border-strong)"}`}
+            />
+            {online} of {rows.length} online
+          </span>
+        ) : null}
 
         {/* Only speak up when the live connection isn't healthy. */}
         {realtimeStatus === "live" ? (
@@ -70,11 +61,30 @@ export function AppHeader({
           type="button"
           onClick={onShowShortcuts}
           aria-label="Keyboard shortcuts"
-          className={`hidden h-8 items-center rounded-(--radius-control) px-2 text-[13px] text-(--color-text-faint) hover:text-(--color-text) lg:flex ${FOCUS_RING}`}
+          className={`pg-key pg-key--small hidden lg:inline-flex ${FOCUS_RING}`}
         >
           Shortcuts
         </button>
       </div>
     </header>
+  );
+}
+
+const HEART = "0101011111111110111000100";
+
+/** The logo: a tiny LED panel showing a heart. */
+function PixelHeart() {
+  return (
+    <span
+      aria-hidden
+      className="grid shrink-0 grid-cols-[repeat(5,4px)] auto-rows-[4px] gap-[1.5px] rounded-[8px] bg-(--color-screen) p-1 shadow-[0_2px_0_0_var(--color-bezel-edge)]"
+    >
+      {HEART.split("").map((c, i) => (
+        <i
+          key={i}
+          className={`rounded-full ${c === "1" ? "bg-(--color-accent) shadow-[0_0_4px_var(--color-accent)]" : "bg-white/10"}`}
+        />
+      ))}
+    </span>
   );
 }

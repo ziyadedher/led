@@ -26,7 +26,7 @@ export function CheckRow({
       <span className="flex min-w-0 flex-col gap-0.5">
         <MicroLabel>{label}</MicroLabel>
         {hint ? (
-          <span className="text-[12px] text-(--color-text-faint) first-letter:uppercase">
+          <span className="text-[13px] text-(--color-text-faint) first-letter:uppercase">
             {hint}
           </span>
         ) : null}
@@ -51,23 +51,24 @@ export function Toggle({
       checked={checked}
       onChange={onChange}
       aria-label={label}
-      className={`group relative inline-flex h-9 w-12 shrink-0 items-center justify-center rounded-full coarse:h-11 ${FOCUS_RING}`}
+      className={`group relative inline-flex h-9 w-[56px] shrink-0 items-center justify-center rounded-full coarse:h-11 ${FOCUS_RING}`}
     >
       <span
         aria-hidden
         className={[
-          "relative inline-flex h-6 w-11 items-center rounded-full border transition-colors",
+          // Pocket Glow jelly switch: the knob springs across a candy track.
+          "relative inline-flex h-8 w-[52px] items-center rounded-full border-2 transition-colors",
           checked
-            ? "border-(--color-accent) bg-(--color-accent)/25"
-            : "border-(--color-border-strong) bg-(--color-surface-3)",
+            ? "border-(--color-accent-deep) bg-(--color-accent)"
+            : "border-(--color-border-strong) bg-(--color-surface-2)",
         ].join(" ")}
       >
         <span
           className={[
-            "inline-block h-[18px] w-[18px] rounded-full transition-transform duration-150",
+            "inline-block h-[22px] w-[22px] rounded-full bg-(--color-surface) transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none",
             checked
-              ? "translate-x-[22px] bg-(--color-accent) shadow-[0_0_8px_var(--color-accent)]"
-              : "translate-x-[3px] bg-(--color-text-dim)",
+              ? "translate-x-[23px] shadow-[0_2px_0_0_var(--color-accent-deep)]"
+              : "translate-x-[3px] shadow-[0_2px_0_0_var(--color-border-strong)]",
           ].join(" ")}
         />
       </span>

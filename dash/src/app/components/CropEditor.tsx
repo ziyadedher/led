@@ -381,7 +381,7 @@ export function CropEditor({
           aria-busy={busy}
           className={[
             "border border-(--color-accent)/60 bg-(--color-accent)/10 px-4 py-2",
-            "font-mono text-xs text-(--color-accent)",
+            "font-mono text-xs text-(--color-accent-deep)",
             "transition hover:bg-(--color-accent)/20 disabled:cursor-not-allowed disabled:opacity-50",
             FOCUS_RING,
           ].join(" ")}

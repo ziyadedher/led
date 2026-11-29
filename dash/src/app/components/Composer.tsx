@@ -86,7 +86,7 @@ export function Composer({
   const countTone = full
     ? "text-(--color-danger)"
     : near
-      ? "text-(--color-amber)"
+      ? "text-(--color-amber-text)"
       : "text-(--color-text-faint)";
 
   return (
@@ -186,7 +186,7 @@ export function Composer({
         <p
           aria-hidden
           className={[
-            "-mt-2 flex items-center justify-center gap-1 text-[13px] font-medium text-(--color-phosphor) transition-opacity duration-500",
+            "-mt-2 flex items-center justify-center gap-1 text-[13px] font-medium text-(--color-phosphor-text) transition-opacity duration-500",
             acked ? "opacity-100" : "opacity-0",
           ].join(" ")}
         >

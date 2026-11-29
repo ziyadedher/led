@@ -65,27 +65,17 @@ export function MatrixFrame({
   className?: string;
 }) {
   return (
-    <div
-      className={[
-        "relative rounded-[22px] border border-(--color-border) p-2.5 sm:p-3",
-        "bg-[linear-gradient(160deg,#1d1b17,#0d0c0a_55%,#151310)]",
-        "shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_24px_60px_-24px_rgb(0_0_0/0.9),0_0_0_1px_rgb(0_0_0/0.6)]",
-        className ?? "",
-      ].join(" ")}
-    >
+    <div className={["pg-bezel", className ?? ""].join(" ")}>
       <div
         ref={ref}
-        className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[14px] bg-[#020202] shadow-[inset_0_2px_12px_rgb(0_0_0/0.9)]"
+        className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-[18px] bg-(--color-screen) shadow-[inset_0_0_0_2px_rgb(0_0_0/0.4),inset_0_6px_18px_rgb(0_0_0/0.6)]"
       >
         {children}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 rounded-[14px] bg-[radial-gradient(ellipse_at_center,transparent_60%,rgba(0,0,0,0.5))]"
-        />
+
         {/* Glass: a faint diagonal sheen. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 rounded-[14px] bg-[linear-gradient(135deg,rgb(255_255_255/0.05),transparent_35%)]"
+          className="pointer-events-none absolute inset-0 rounded-[18px] bg-[linear-gradient(135deg,rgb(255_255_255/0.06),transparent_35%)]"
         />
       </div>
     </div>
@@ -459,8 +449,8 @@ export function MatrixPreview({
         />
       ) : null}
       {engine === "fallback" && !noFallback ? (
-        <span className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-white/10 bg-black/80 px-2.5 py-1 text-[12px] whitespace-nowrap text-(--color-text-muted)">
-          Approximate preview · no WebAssembly
+        <span className="pg-sticker absolute bottom-3 left-1/2 z-10 -translate-x-1/2 normal-case tracking-normal">
+          Approximate preview
         </span>
       ) : null}
     </MatrixFrame>
@@ -470,8 +460,9 @@ export function MatrixPreview({
 function Overlay({ title, detail }: { title: string; detail: string }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-black/60 px-6 text-center">
-      <p className="text-[14px] font-semibold text-(--color-text)">{title}</p>
-      <p className="max-w-[30ch] text-[13px] text-(--color-text-dim)">{detail}</p>
+      {/* On the screen glass, so fixed light text in both themes. */}
+      <p className="text-[14px] font-bold text-white">{title}</p>
+      <p className="max-w-[30ch] text-[13px] text-white/75">{detail}</p>
     </div>
   );
 }
