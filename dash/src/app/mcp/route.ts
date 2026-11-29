@@ -84,6 +84,74 @@ const touchPanel = async (panelId: string) => {
     .throwOnError();
 };
 
+/**
+ * Resolve a panel name (or "all") to ids + names. Narrow select: the
+ * live tools never need the (possibly multi-MB) mode_config.
+ */
+const panelTargets = async (name: string) => {
+  const q = supabase.from("panels").select("id,name,is_off,last_seen");
+  const { data } = await (name === "all" ? q : q.eq("name", name)).throwOnError();
+  return data ?? [];
+};
+
+/**
+ * Realtime Broadcast to panels' `driver:<id>` topics via the REST
+ * endpoint: one request fans out to every target. Broadcast never
+ * touches Postgres (no `last_updated` bump, so no row re-download by
+ * drivers or open dashboards); a panel that's offline just misses it.
+ */
+const broadcast = async (panelIds: string[], event: string, payloads: unknown[]) => {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const res = await fetch(`${url}/realtime/v1/api/broadcast`, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messages: panelIds.flatMap((id) =>
+        payloads.map((payload) => ({ topic: `driver:${id}`, event, payload, private: false })),
+      ),
+    }),
+  });
+  if (!res.ok) throw new Error(`Realtime broadcast failed: ${res.status} ${res.statusText}`);
+};
+
+const OVERLAY_KINDS = [
+  "hearts",
+  "confetti",
+  "fireworks",
+  "sparkle",
+  "smile",
+  "ripple",
+  "ping",
+  "toast",
+] as const;
+
+/** Status colors for `notify` (the ping border + banner). */
+const NOTIFY_COLORS = {
+  attention: { r: 255, g: 170, b: 40 },
+  done: { r: 70, g: 255, b: 140 },
+  error: { r: 255, g: 60, b: 80 },
+  info: { r: 80, g: 170, b: 255 },
+} as const;
+
+const randomSeed = () => (Math.floor(Math.random() * 0xfffffffe) + 1) >>> 0;
+
+const liveResult = (
+  targets: { name: string; is_off: boolean; last_seen: string }[],
+  extra: Record<string, unknown>,
+) => ({
+  ...extra,
+  sent_to: targets.map((t) => t.name),
+  // Broadcast is fire-and-forget: say which panels won't show it.
+  not_showing: targets
+    .filter((t) => t.is_off || !isOnline(t.last_seen))
+    .map((t) => `${t.name} (${t.is_off ? "off" : "offline"})`),
+});
+
 /** A panel is "online" if it pinged within ~3× its 30 s heartbeat. */
 const isOnline = (lastSeen: string) =>
   Date.now() - new Date(lastSeen).getTime() < 90_000;
@@ -1388,6 +1456,141 @@ const handler = createMcpHandler(
         return ok({ name, ordered_entry_ids });
       },
     );
+
+    /* ── live layers (Realtime Broadcast; nothing is persisted) ── */
+
+    server.registerTool(
+      "react",
+      {
+        title: "Play a reaction on a panel",
+        description:
+          "Play a short (2-5 s) animation over whatever a panel is showing, then get out of the way: hearts, confetti, fireworks, sparkle, smile, ripple, ping (a pulsing glowing border), or toast (a text banner only). Optional `text` adds a banner message (max 40 printable ASCII chars; long text scrolls). Use name='all' for every panel. Ephemeral: nothing is saved and the panel's mode is untouched; offline or switched-off panels simply miss it.",
+        inputSchema: {
+          name: z.string().min(1).describe("Panel name, or 'all' for every panel."),
+          kind: z.enum(OVERLAY_KINDS).describe("Which animation."),
+          text: z
+            .string()
+            .max(40)
+            .optional()
+            .describe("Optional banner message (required for kind='toast')."),
+          color: z
+            .object({
+              r: z.number().int().min(0).max(255),
+              g: z.number().int().min(0).max(255),
+              b: z.number().int().min(0).max(255),
+            })
+            .optional()
+            .describe("Optional tint; each kind has a default palette."),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async ({ name, kind, text, color }) => {
+        if (kind === "toast" && !text?.trim()) return err("kind='toast' needs `text`.");
+        const targets = await panelTargets(name);
+        if (targets.length === 0) return err(`No panel named '${name}'. Try list_panels.`);
+        const payload = { kind, seed: randomSeed(), ...(text ? { text } : {}), ...(color ? { color } : {}) };
+        await broadcast(
+          targets.map((t) => t.id),
+          "overlay",
+          [payload],
+        );
+        return ok(liveResult(targets, { kind, text }));
+      },
+    );
+
+    server.registerTool(
+      "notify",
+      {
+        title: "Signal a status on a panel",
+        description:
+          "Light a panel up as an ambient status signal: a glowing border that pulses three times (~5 s) in a status color, with an optional short banner. status: attention (amber — e.g. a Claude session is waiting for approval), done (green — a long task finished), error (red), info (blue). Designed for agent hooks such as Claude Code's Notification/Stop hooks. Ephemeral, like `react`.",
+        inputSchema: {
+          name: z.string().min(1).describe("Panel name, or 'all'."),
+          status: z.enum(["attention", "done", "error", "info"]),
+          text: z.string().max(40).optional().describe("Optional banner, e.g. 'build done'."),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async ({ name, status, text }) => {
+        const targets = await panelTargets(name);
+        if (targets.length === 0) return err(`No panel named '${name}'. Try list_panels.`);
+        await broadcast(
+          targets.map((t) => t.id),
+          "overlay",
+          [{ kind: "ping", color: NOTIFY_COLORS[status], seed: randomSeed(), ...(text ? { text } : {}) }],
+        );
+        return ok(liveResult(targets, { status, text }));
+      },
+    );
+
+    server.registerTool(
+      "doodle",
+      {
+        title: "Draw live on a panel",
+        description:
+          "Draw strokes live over whatever a panel is showing (the scene dims underneath). The drawing holds for 30 s, then fades out; nothing is saved (use paint_pixels for a permanent picture). Coordinates are 0-63, origin top-left. Each stroke is a polyline. Pass clear=true to wipe the previous doodle first.",
+        inputSchema: {
+          name: z.string().min(1).describe("Panel name, or 'all'."),
+          strokes: z
+            .array(
+              z.object({
+                points: z
+                  .array(z.tuple([z.number().int().min(0).max(63), z.number().int().min(0).max(63)]))
+                  .min(1)
+                  .max(256)
+                  .describe("Polyline vertices [x, y]."),
+                color: z
+                  .object({
+                    r: z.number().int().min(0).max(255),
+                    g: z.number().int().min(0).max(255),
+                    b: z.number().int().min(0).max(255),
+                  })
+                  .optional()
+                  .describe("Ink; default LED orange."),
+                width: z.number().int().min(1).max(3).optional().describe("Brush size in pixels (default 1)."),
+              }),
+            )
+            .max(64),
+          clear: z.boolean().optional().describe("Wipe the existing doodle first."),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async ({ name, strokes, clear }) => {
+        if (strokes.length === 0 && !clear) return err("Pass at least one stroke, or clear=true.");
+        const targets = await panelTargets(name);
+        if (targets.length === 0) return err(`No panel named '${name}'. Try list_panels.`);
+        let seq = Math.floor(Math.random() * 1e6);
+        const payloads: unknown[] = strokes.map((st, i) => ({
+          seq: ++seq,
+          c: st.color ? [st.color.r, st.color.g, st.color.b] : [255, 138, 44],
+          w: st.width ?? 1,
+          p: st.points.flat(),
+          clear: !!clear && i === 0,
+        }));
+        if (payloads.length === 0) payloads.push({ seq: ++seq, c: [0, 0, 0], w: 1, p: [], clear: true });
+        await broadcast(
+          targets.map((t) => t.id),
+          "doodle",
+          payloads,
+        );
+        return ok(liveResult(targets, { strokes: strokes.length, cleared: !!clear, fades_after_s: 30 }));
+      },
+    );
   },
   {
     serverInfo: { name: "led-fleet", version: "1.0.0" },
@@ -1401,6 +1604,7 @@ const handler = createMcpHandler(
       "- send_message is text-mode only; if a panel is in another mode, call set_mode mode='text' first.",
       "- 'online' means the driver pinged within the last ~90 s (heartbeat is 30 s).",
       "- Colors are { r, g, b } in 0-255. Default LED-orange is (255, 138, 44).",
+      "- Live layers: react (hearts/confetti/fireworks/sparkle/smile/ripple/ping/toast), notify (status ping: attention/done/error/info) and doodle (live strokes) play OVER the current scene for a few seconds and are never saved; they don't change the mode. Use name='all' to reach every panel. Prefer these over set_mode for quick, momentary signals.",
     ].join("\n"),
   },
   {
@@ -1452,6 +1656,9 @@ export async function GET(): Promise<Response> {
     <li><code>clear_messages</code> — wipe text queue</li>
     <li><code>delete_message</code> — remove one entry</li>
     <li><code>reorder_messages</code> — reshuffle the queue</li>
+    <li><code>react</code> — play a reaction (hearts, confetti, fireworks, ping, text banner…) over the scene</li>
+    <li><code>notify</code> — status ping (attention / done / error / info), e.g. from agent hooks</li>
+    <li><code>doodle</code> — draw strokes live over the scene; fades after 30 s</li>
   </ul>
 
   <h2>Example client config</h2>

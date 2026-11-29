@@ -22,6 +22,10 @@ export type WasmRenderer = {
    * module without the export degrades to 1 Hz updates.
    */
   setLocalTime?(hour: number, minute: number, second: number, millis: number): void;
+  /** Start a reaction overlay; returns its length in ms. Optional for older modules. */
+  triggerOverlay?(json: string): number;
+  /** Replace the doodle layer (64×64×3 RGB, black = clear) at alpha 0–255. */
+  setDoodle?(rgb: Uint8Array, alpha: number): void;
   free(): void;
 };
 type WasmModule = { Renderer: new (w: number, h: number) => WasmRenderer };

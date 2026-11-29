@@ -1,6 +1,12 @@
 "use client";
 
-import { PauseIcon, PlayIcon, PowerIcon, Squares2X2Icon } from "@heroicons/react/24/solid";
+import {
+  PauseIcon,
+  PlayIcon,
+  PowerIcon,
+  SparklesIcon,
+  Squares2X2Icon,
+} from "@heroicons/react/24/solid";
 import { useEffect, useRef, useState } from "react";
 
 import { BrightnessControl, SunIcon } from "./BrightnessControl";
@@ -25,11 +31,14 @@ export function PanelControls({
   offline,
   variant,
   onOpenModes,
+  onOpenLive,
 }: {
   panel: PanelIndexRow;
   offline: boolean;
   variant: "inline" | "dock";
   onOpenModes?: () => void;
+  /** Dock only: open the reactions / doodle sheet. */
+  onOpenLive?: () => void;
 }) {
   const [busy, setBusy] = useState<"power" | "pause" | null>(null);
   const [brightOpen, setBrightOpen] = useState(false);
@@ -117,7 +126,7 @@ export function PanelControls({
         aria-label={`${name} controls`}
         className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-(--color-border) bg-(--color-bg)/92 px-2 pt-1.5 backdrop-blur-xl lg:hidden"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-4 gap-1">
+        <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
           <DockButton
             onClick={() => void setOff(!panel.is_off)}
             busy={busy === "power"}
@@ -141,6 +150,13 @@ export function PanelControls({
             expanded={brightOpen}
             tone={brightOpen ? "accent" : "neutral"}
             icon={<SunIcon className="h-5 w-5" />}
+          />
+          <DockButton
+            onClick={() => onOpenLive?.()}
+            label="React"
+            ariaLabel={`Reactions and doodles for ${name}`}
+            tone="neutral"
+            icon={<SparklesIcon className="h-5 w-5" />}
           />
           <DockButton
             onClick={() => onOpenModes?.()}

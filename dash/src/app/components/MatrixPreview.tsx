@@ -24,6 +24,7 @@ import {
   type WasmRenderer,
 } from "@/utils/matrix/wasm";
 import { localTimeAt, zoneOffsetMs } from "@/utils/localTime";
+import { doodleFor, onLive, overlayDurationMs } from "@/utils/live";
 import { useReducedMotion } from "@/utils/useReducedMotion";
 
 // Mirrors display_core::Scene — the wrapper passed to WASM render.
@@ -113,6 +114,7 @@ export function MatrixPreview({
   isOff = false,
   brightness = 1,
   label = "LED matrix preview",
+  live = false,
 }: {
   mode: Mode;
   offline?: boolean;
@@ -121,6 +123,12 @@ export function MatrixPreview({
   brightness?: number;
   /** Accessible name prefix. */
   label?: string;
+  /**
+   * Play the panel's live layers (reactions and doodles, see
+   * utils/live) over the scene, like the panel does. Only the main
+   * preview sets this; gallery thumbnails don't.
+   */
+  live?: boolean;
 }) {
   const panelId = useContext(PanelContext);
   const entriesData = entriesActions.get.useSWR(panelId);
@@ -254,8 +262,47 @@ export function MatrixPreview({
       : !STATIC_WIRE.has(wireKey);
 
   const reducedMotion = useReducedMotion();
+
+  // Live layers. A reaction keeps the loop running for its length
+  // (even on a paused or static scene, as on the panel); a visible
+  // doodle keeps it running until it has faded.
+  const [overlayActive, setOverlayActive] = useState(false);
+  const [doodleVisible, setDoodleVisible] = useState(false);
+  const livePanel = live ? panelId : "";
+  useEffect(() => {
+    if (!livePanel) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = onLive(livePanel, {
+      overlay: (e) => {
+        if (reducedMotion || isOff) return;
+        let ms = overlayDurationMs(e);
+        const r = rendererRef.current;
+        if (r?.triggerOverlay) {
+          try {
+            ms = r.triggerOverlay(JSON.stringify(e));
+          } catch (err) {
+            console.warn("MatrixPreview: overlay rejected", err);
+            return;
+          }
+        }
+        setOverlayActive(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => setOverlayActive(false), ms + 100);
+      },
+      doodle: () => setDoodleVisible(doodleFor(livePanel).lit),
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [livePanel, reducedMotion, isOff]);
+  const liveActive = !!livePanel && (overlayActive || doodleVisible);
+
   const shouldAnimate =
-    visible && !isPaused && !isOff && isAnimatedMode && !reducedMotion;
+    visible &&
+    !isOff &&
+    !reducedMotion &&
+    ((!isPaused && isAnimatedMode) || liveActive);
 
   // Push scene changes to the renderer, deduped without stringifying
   // multi-MB bitmap scenes on every rebuild.
@@ -321,10 +368,23 @@ export function MatrixPreview({
     const painter = painterRef.current;
     if (!painter) return;
 
+    // Push the doodle layer only when it changed (it's 12 KB).
+    let pushedDoodle = "";
+    const syncDoodle = (r: WasmRenderer) => {
+      if (!livePanel || !r.setDoodle) return;
+      const d = doodleFor(livePanel);
+      const alpha = d.alpha(Date.now());
+      const key = `${d.revision}:${alpha}`;
+      if (key === pushedDoodle) return;
+      pushedDoodle = key;
+      r.setDoodle(alpha > 0 ? d.px : new Uint8Array(0), alpha);
+      if (alpha === 0) setDoodleVisible(false);
+    };
     const paintWasm = (now: number) => {
       const r = rendererRef.current;
       let px: Uint8Array | null = null;
       try {
+        if (r) syncDoodle(r);
         const offset = tzOffsetRef.current;
         if (r && offset !== null && r.setLocalTime) {
           const t = localTimeAt(offset);
@@ -339,6 +399,12 @@ export function MatrixPreview({
     const paintFallback = (now: number) => {
       const px = fallbackFrame(frameRef.current.mode, now);
       setNoFallback(px === null);
+      if (px && livePanel) {
+        const d = doodleFor(livePanel);
+        const alpha = d.alpha(Date.now());
+        if (alpha > 0) compositeDoodle(px, d.px, alpha);
+        else setDoodleVisible(false);
+      }
       painter.draw(px ? applyPanel(px, frameRef.current.panel) : null);
     };
 
@@ -348,7 +414,7 @@ export function MatrixPreview({
     }
     if (engine === "fallback") {
       paintFallback(performance.now());
-      if (!(shouldAnimate && fallbackAnimated(frameRef.current.mode))) return;
+      if (!(shouldAnimate && (fallbackAnimated(frameRef.current.mode) || doodleVisible))) return;
       const id = setInterval(() => paintFallback(performance.now()), 100);
       return () => clearInterval(id);
     }
@@ -371,7 +437,7 @@ export function MatrixPreview({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [engine, shouldAnimate, sceneVersion, geometryVersion]);
+  }, [engine, shouldAnimate, sceneVersion, geometryVersion, livePanel, doodleVisible]);
 
   const modeName = wireKey.toLowerCase() || "unknown";
   const state = offline ? "panel offline" : isOff ? "off" : isPaused ? "paused" : "live";
@@ -408,6 +474,26 @@ function Overlay({ title, detail }: { title: string; detail: string }) {
       <p className="max-w-[30ch] text-[13px] text-(--color-text-dim)">{detail}</p>
     </div>
   );
+}
+
+/**
+ * Lay the doodle over a fallback frame the way display-core does: the
+ * scene dims to 30% under a fully visible doodle, ink on top.
+ */
+function compositeDoodle(px: Uint8ClampedArray, rgb: Uint8Array, alpha: number) {
+  const a = alpha / 255;
+  const dim = 1 - 0.7 * a;
+  for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) {
+    if (rgb[j] | rgb[j + 1] | rgb[j + 2]) {
+      px[i] = rgb[j] * a;
+      px[i + 1] = rgb[j + 1] * a;
+      px[i + 2] = rgb[j + 2] * a;
+    } else {
+      px[i] *= dim;
+      px[i + 1] *= dim;
+      px[i + 2] *= dim;
+    }
+  }
 }
 
 /** Apply off / brightness to a fallback frame (the WASM path does it natively). */

@@ -14,7 +14,9 @@ import {
   FORCE_ENABLE_MARQUEE_LENGTH,
   type EffectsState,
 } from "@/app/components/EffectsPanel";
+import { DoodleSheet } from "@/app/components/DoodleSheet";
 import { EntriesList } from "@/app/components/EntriesList";
+import { LivePanel } from "@/app/components/LivePanel";
 import { MatrixFrame } from "@/app/components/MatrixPreview";
 import { PanelControls } from "@/app/components/PanelControls";
 import { PANEL_CONTENT_ID, PanelSwitcher } from "@/app/components/PanelSwitcher";
@@ -153,7 +155,14 @@ export default function Page() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
   const [miniPreview, setMiniPreview] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [doodleOpen, setDoodleOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const liveBarRef = useRef<HTMLDivElement>(null);
+  const openDoodle = () => {
+    setLiveOpen(false);
+    setDoodleOpen(true);
+  };
 
   const pickMode = (m: PanelMode) => {
     void switchTo(m);
@@ -187,6 +196,17 @@ export default function Page() {
       } else if (/^[1-9]$/.test(e.key)) {
         const p = list[Number(e.key) - 1];
         if (p) setChosenPanelId(p.id);
+      } else if (e.key === "r") {
+        // Reactions: focus the bar under the desktop preview, or open
+        // the sheet on phones. Sending is still an explicit key/tap.
+        if (window.matchMedia("(min-width: 1024px)").matches && liveBarRef.current) {
+          liveBarRef.current.focus();
+          liveBarRef.current.scrollIntoView({ block: "nearest" });
+        } else {
+          setLiveOpen(true);
+        }
+      } else if (e.key === "d") {
+        setDoodleOpen(true);
       } else if (e.key === "s") {
         setInspectorTab("settings");
       } else if (e.key === "m") {
@@ -355,6 +375,15 @@ export default function Page() {
                 <div className="hidden lg:block">
                   <PanelControls panel={activePanel} offline={offline} variant="inline" />
                 </div>
+                <div className="hidden rounded-(--radius-card) border border-(--color-border)/80 bg-(--color-surface)/50 p-4 lg:block">
+                  <LivePanel
+                    panel={activePanel}
+                    panels={panelsData ?? []}
+                    variant="inline"
+                    onOpenDoodle={openDoodle}
+                    barRef={liveBarRef}
+                  />
+                </div>
               </div>
             ) : (
               <div className="mx-auto w-[min(100%,max(220px,40dvh))] lg:w-full lg:max-w-[min(100%,calc(100dvh-210px))]">
@@ -480,7 +509,27 @@ export default function Page() {
           offline={offline}
           variant="dock"
           onOpenModes={() => setGalleryOpen(true)}
+          onOpenLive={() => setLiveOpen(true)}
         />
+      ) : null}
+
+      {activePanel ? (
+        <>
+          <Sheet
+            open={liveOpen}
+            onClose={() => setLiveOpen(false)}
+            title="React"
+            description={`Plays on ${activePanel.name} for a few seconds, over whatever is showing.`}
+          >
+            <LivePanel
+              panel={activePanel}
+              panels={panelsData ?? []}
+              variant="sheet"
+              onOpenDoodle={openDoodle}
+            />
+          </Sheet>
+          <DoodleSheet open={doodleOpen} onClose={() => setDoodleOpen(false)} panel={activePanel} />
+        </>
       ) : null}
 
       <Sheet
@@ -499,6 +548,8 @@ export default function Page() {
             ["/", "Search modes"],
             ["M / S", "Modes / Settings tab"],
             ["1 – 9", "Jump to panel"],
+            ["R", "Reactions (then 1 – 7 to send one)"],
+            ["D", "Doodle live on the panel"],
             ["[ ]", "Previous / next panel"],
             ["↵", "Send the message (in the message field)"],
             ["Esc", "Close a sheet or clear search"],

@@ -58,6 +58,14 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 
 const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+/**
+ * The shared client, for Realtime Broadcast (reactions / doodles in
+ * `utils/live.ts`). Broadcast never touches Postgres, so it doesn't
+ * belong behind the table actions below.
+ */
+export const realtimeClient = supabase;
+export const SUPABASE_REST = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+
 // Only the one column: the full row can be megabytes of mode_config.
 const getPanelScroll = async (id: string) => {
   const { data } = await supabase
