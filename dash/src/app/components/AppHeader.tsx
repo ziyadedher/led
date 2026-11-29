@@ -32,12 +32,11 @@ export function AppHeader({
   return (
     <header className="pt-safe z-30 bg-(--color-bg)/85 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-3 px-4 lg:px-6">
-        {/* Wordmark: a 5×5 pixel heart lit in bubblegum, then the name. */}
-        <h1 className="flex min-w-0 items-center gap-2.5">
+        {/* Just the mark: a tiny LED panel showing a heart. The name stays
+            for screen readers and the browser tab. */}
+        <h1 className="flex items-center">
           <LogoMark size={34} />
-          <span className="truncate font-display text-[20px] leading-6 text-(--color-text)">
-            ziyad&apos;s leds
-          </span>
+          <span className="sr-only">ziyad&apos;s leds</span>
         </h1>
 
         <span className="flex-1" />
