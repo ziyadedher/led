@@ -11,7 +11,8 @@
 -- and, when only last_updated moved, fetches the small columns and
 -- keeps the mode_config it already holds. Drivers detect the column
 -- at runtime (PostgREST 400 on an unknown column → legacy full-row
--- pulls), so this can be applied before or after the fleet updates.
+-- pulls; a missing column is re-checked hourly), so this can be applied
+-- before or after the fleet updates without restarting drivers.
 --
 -- The trigger is `BEFORE UPDATE OF mode_config`: it only runs when an
 -- UPDATE names mode_config in its SET list, so heartbeat (last_seen)

@@ -79,6 +79,50 @@ pub struct MatrixTuning {
     pub refresh_rate: Option<usize>,
 }
 
+impl MatrixTuning {
+    /// Accepted range for each knob. Out-of-range values aren't
+    /// caught by `rpi-led-panel`: `pwm_bits` outside 1..=11 yields
+    /// empty bit-plane ranges (a silently black panel, or an underflow
+    /// panic in debug), and a huge LSB time or zero refresh rate makes
+    /// the refresh thread busy-wait the Zero W's only core.
+    pub const PWM_BITS: std::ops::RangeInclusive<usize> = 1..=11;
+    pub const PWM_LSB_NANOSECONDS: std::ops::RangeInclusive<u32> = 50..=3000;
+    pub const DITHER_BITS: std::ops::RangeInclusive<usize> = 0..=2;
+    pub const REFRESH_RATE: std::ops::RangeInclusive<usize> = 1..=1000;
+
+    /// Clamp every set knob into its accepted range, logging a warning
+    /// with the value actually used for anything that was out of range.
+    #[must_use]
+    pub fn clamped(&self) -> Self {
+        fn clamp<T: Copy + Ord + std::fmt::Display>(
+            name: &str,
+            value: Option<T>,
+            range: &std::ops::RangeInclusive<T>,
+        ) -> Option<T> {
+            let v = value?;
+            let used = v.clamp(*range.start(), *range.end());
+            if used != v {
+                tracing::warn!(
+                    "[matrix] {name} = {v} is outside {}..={}; using {used}",
+                    range.start(),
+                    range.end()
+                );
+            }
+            Some(used)
+        }
+        Self {
+            pwm_bits: clamp("pwm_bits", self.pwm_bits, &Self::PWM_BITS),
+            pwm_lsb_nanoseconds: clamp(
+                "pwm_lsb_nanoseconds",
+                self.pwm_lsb_nanoseconds,
+                &Self::PWM_LSB_NANOSECONDS,
+            ),
+            dither_bits: clamp("dither_bits", self.dither_bits, &Self::DITHER_BITS),
+            refresh_rate: clamp("refresh_rate", self.refresh_rate, &Self::REFRESH_RATE),
+        }
+    }
+}
+
 /// Load configuration from a TOML file.
 ///
 /// # Errors
@@ -88,4 +132,38 @@ pub fn load(path: &Path) -> Result<Config, Error> {
     tracing::debug!(path = %path.display(), "Loading configuration");
     let raw = fs::read_to_string(path)?;
     Ok(toml::from_str(&raw)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrix_tuning_clamps_out_of_range_values() {
+        let t = MatrixTuning {
+            pwm_bits: Some(12),
+            pwm_lsb_nanoseconds: Some(1_000_000),
+            dither_bits: Some(1),
+            refresh_rate: Some(0),
+        }
+        .clamped();
+        assert_eq!(t.pwm_bits, Some(11));
+        assert_eq!(t.pwm_lsb_nanoseconds, Some(3000));
+        assert_eq!(t.dither_bits, Some(1));
+        assert_eq!(t.refresh_rate, Some(1));
+        assert_eq!(
+            MatrixTuning {
+                pwm_bits: Some(0),
+                ..Default::default()
+            }
+            .clamped()
+            .pwm_bits,
+            Some(1)
+        );
+        // Unset knobs stay unset (library defaults apply).
+        assert!(MatrixTuning::default()
+            .clamped()
+            .pwm_lsb_nanoseconds
+            .is_none());
+    }
 }

@@ -131,8 +131,8 @@ fn build_sink(
     if terminal {
         return Ok(Box::new(TerminalMatrixSink::new(64, 64, 30.0)));
     }
-    let order = led_driver::color_order::from_config(color_order)
-        .map_err(|e| anyhow::anyhow!(e))?;
+    let order =
+        led_driver::color_order::from_config(color_order).map_err(|e| anyhow::anyhow!(e))?;
     match led_driver::model::detect() {
         led_driver::model::PiModel::Pi5 => build_rp1_sink(order),
         led_driver::model::PiModel::Bcm => build_bcm_sink(order, tuning),
@@ -147,6 +147,7 @@ fn build_bcm_sink(
     use led_driver::sink::RpiMatrixSink;
     use rpi_led_panel::RGBMatrixConfig;
     let defaults = RGBMatrixConfig::default();
+    let tuning = tuning.clamped();
     // Unset knobs keep rpi-led-panel's defaults, so existing configs
     // behave exactly as before.
     let matrix_config = RGBMatrixConfig {

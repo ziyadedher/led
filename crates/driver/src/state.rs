@@ -242,6 +242,29 @@ pub struct Download {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ServerCaps {
     pub config_version: Option<bool>,
+    /// When the column was last found missing. A negative answer is
+    /// re-checked after [`CAPS_RECHECK_PERIOD`] so applying the
+    /// migration after the fleet updates takes effect without a
+    /// driver restart.
+    pub missing_since: Option<Instant>,
+}
+
+/// How long a "column missing" answer is trusted before re-probing.
+/// One extra 400 per hour is negligible next to a full-row pull.
+const CAPS_RECHECK_PERIOD: Duration = Duration::from_secs(60 * 60);
+
+impl ServerCaps {
+    /// Forget a stale negative answer so the next probe asks again.
+    fn expire(&mut self, now: Instant) {
+        if self.config_version == Some(false)
+            && self
+                .missing_since
+                .is_none_or(|t| now.duration_since(t) >= CAPS_RECHECK_PERIOD)
+        {
+            self.config_version = None;
+            self.missing_since = None;
+        }
+    }
 }
 
 /// How a pull should fetch the panel row, given a probe result.
@@ -317,6 +340,7 @@ async fn maybe_download(
         #[serde(default)]
         config_updated_at: Option<String>,
     }
+    caps.expire(now);
     let probe = loop {
         let with_version = caps.config_version != Some(false);
         let columns = if with_version {
@@ -335,6 +359,7 @@ async fn maybe_download(
             // the last_updated-only probe + full-row pulls.
             tracing::info!("panels.config_updated_at unavailable; using full-row pulls");
             caps.config_version = Some(false);
+            caps.missing_since = Some(Instant::now());
             continue;
         }
         if !(200..300).contains(&status) {
@@ -625,6 +650,26 @@ mod tests {
         assert_eq!(plan_pull(&held("t1", None, true), "t2", None), PullPlan::FullRow);
         // Nothing held yet (first pull).
         assert_eq!(plan_pull(&held("", Some("c1"), false), "t2", Some("c1")), PullPlan::FullRow);
+    }
+
+    #[test]
+    fn caps_recheck_missing_column_after_period() {
+        let t0 = Instant::now();
+        let mut caps = ServerCaps {
+            config_version: Some(false),
+            missing_since: Some(t0),
+        };
+        caps.expire(t0 + Duration::from_secs(60));
+        assert_eq!(caps.config_version, Some(false));
+        caps.expire(t0 + CAPS_RECHECK_PERIOD);
+        assert_eq!(caps.config_version, None);
+        // A positive answer never expires.
+        let mut caps = ServerCaps {
+            config_version: Some(true),
+            missing_since: None,
+        };
+        caps.expire(t0 + CAPS_RECHECK_PERIOD * 2);
+        assert_eq!(caps.config_version, Some(true));
     }
 
     fn download(mode: &str, config: serde_json::Value, last_updated: &str) -> Download {
