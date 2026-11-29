@@ -296,9 +296,7 @@ function PanelRow({
     >
       <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-(--color-bezel) shadow-[0_2px_0_0_var(--color-bezel-edge)]">
         <span className="h-7 w-7 rounded-[7px] bg-(--color-screen)" />
-        <span className="absolute -right-1 -bottom-1 rounded-full bg-(--color-bg) p-[2px]">
-          <Lamp tone={tone} glow={tone !== "unlit"} className="block" />
-        </span>
+        <Lamp tone={tone} glow={tone !== "unlit"} className="absolute -right-0.5 -bottom-0.5 outline-2 outline-(--color-bg)" />
       </span>
       <span>
         <span className="block text-[15px] font-extrabold">{name}</span>

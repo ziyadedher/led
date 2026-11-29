@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import {
   Archivo_Black,
+  Doto,
+  Schibsted_Grotesk,
   Fredoka,
   JetBrains_Mono,
   Karla,
@@ -25,10 +27,13 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 // Faces for the five skins (src/skins.css picks a display + body pair per
-// skin). Pocket Glow is the default, so only its faces preload; the rest
+// skin). Workbench is the default, so only its faces preload; the rest
 // download when a skin that uses them is chosen. JetBrains Mono: hex codes.
-const rounded = M_PLUS_Rounded_1c({ subsets: ["latin"], weight: ["500", "700", "800"], variable: "--font-rounded", display: "swap" });
-const pop = Mochiy_Pop_One({ subsets: ["latin"], weight: "400", variable: "--font-pop", display: "swap" });
+// Workbench (the default) preloads; every other skin's faces load on demand.
+const doto = Doto({ subsets: ["latin"], weight: ["700", "900"], variable: "--font-doto", display: "swap" });
+const schibsted = Schibsted_Grotesk({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], variable: "--font-schibsted", display: "swap" });
+const rounded = M_PLUS_Rounded_1c({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "700", "800"], variable: "--font-rounded" });
+const pop = Mochiy_Pop_One({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-pop" });
 const unbounded = Unbounded({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "600", "700"], variable: "--font-unbounded" });
 const outfit = Outfit({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "500", "600", "700"], variable: "--font-outfit" });
 const fredoka = Fredoka({ subsets: ["latin"], display: "swap", preload: false, weight: ["500", "600"], variable: "--font-fredoka" });
@@ -38,7 +43,7 @@ const karla = Karla({ subsets: ["latin"], display: "swap", preload: false, weigh
 const vt323 = VT323({ subsets: ["latin"], display: "swap", preload: false, weight: "400", variable: "--font-vt323" });
 const spaceMono = Space_Mono({ subsets: ["latin"], display: "swap", preload: false, weight: ["400", "700"], variable: "--font-spacemono" });
 
-const FONT_VARS = [jetbrainsMono, rounded, pop, unbounded, outfit, fredoka, nunito, archivoBlack, karla, vt323, spaceMono]
+const FONT_VARS = [jetbrainsMono, doto, schibsted, rounded, pop, unbounded, outfit, fredoka, nunito, archivoBlack, karla, vt323, spaceMono]
   .map((f) => f.variable)
   .join(" ");
 
@@ -74,7 +79,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={FONT_VARS} data-skin="pocket" data-scheme="system" suppressHydrationWarning>
+    <html lang="en" className={FONT_VARS} data-skin="bench" data-scheme="system" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT }} />
       </head>

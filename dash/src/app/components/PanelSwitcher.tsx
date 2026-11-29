@@ -254,9 +254,10 @@ function Device({ lamp, glow }: { lamp: LampTone; glow: boolean }) {
   return (
     <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-(--color-bezel) shadow-[0_2px_0_0_var(--color-bezel-edge)]">
       <span className="h-7 w-7 rounded-[7px] bg-(--color-screen) bg-[radial-gradient(circle,rgb(255_255_255/0.08)_0.8px,transparent_1.2px)] bg-[length:4px_4px]" />
-      <span className="absolute -right-1 -bottom-1 rounded-full bg-(--color-bg) p-[2px]">
-        <Lamp tone={lamp} glow={glow} className="block" />
-      </span>
+      {/* The bead sits on the device's corner; an outline in the page colour
+          cuts it out cleanly (a wrapper span picked up line-height and
+          stretched into a pill). */}
+      <Lamp tone={lamp} glow={glow} className="absolute -right-0.5 -bottom-0.5 outline-2 outline-(--color-bg)" />
     </span>
   );
 }

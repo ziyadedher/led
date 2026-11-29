@@ -12,7 +12,7 @@ import { SKINS, useAppearance, type Scheme, type SkinId } from "@/utils/appearan
 
 
 /**
- * Settings: pick one of the five skins and force light/dark or follow the
+ * Settings: pick one of the six skins and force light/dark or follow the
  * system. Each skin card wears its own skin (data-skin on the card), in
  * the scheme currently chosen, so what you see is what you get.
  */

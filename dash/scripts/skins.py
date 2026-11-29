@@ -19,6 +19,39 @@ GRAIN = ("url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' 
          "<rect width='100%' height='100%' filter='url(%23n)'/></svg>\")")
 
 SKINS = {
+    "bench": {
+        "name": "Workbench", "blurb": "Warm graphite bench, LED orange",
+        "fonts": ("--font-doto", "--font-schibsted"), "mono": "--font-jetbrains", "display_weight": 900,
+        "radius": (10, 12, 16, 22), "bw": "1px",
+        "bezel": ("#1d1b17", "#0d0c0a"),
+        "light": dict(bg="#f1eee8", surface="#faf8f4", surface2="#e9e4db", surface3="#ded7cb", hairline="#ddd6ca", border="#d3cbbd", strong="#8b8275",
+                      text="#211c16", muted="#4a4238", faint="#5e564b", accent="#ff8a2c", deep="#a84c0c", ink="#1c1006",
+                      live="#22b573", live_text="#0f6b43", amber="#f0a020", amber_text="#7a4d00", danger="#c8243c", sky="#3b8fd9", screen="#0b0a09",
+                      key="inset 0 1px 0 0 rgb(255 255 255 / 0.7), 0 10px 24px -14px rgb(60 40 20 / 0.35)",
+                      key_accent="0 0 20px -4px rgb(255 138 44 / 0.55)", float="0 18px 44px -18px rgb(60 40 20 / 0.4)",
+                      page="radial-gradient(70% 40% at 50% -5%, rgb(255 138 44 / 0.12), transparent 70%), radial-gradient(rgb(60 40 20 / 0.07) 1px, transparent 1.2px)"),
+        "dark": dict(bg="#0b0a09", surface="#13120f", surface2="#1a1915", surface3="#23211c", hairline="#25231e", border="#302d27", strong="#4a453c",
+                     text="#efebe4", muted="#c6c0b5", faint="#918a7f", accent="#ff8a2c", deep="#ff9d4d", ink="#1c1006",
+                     live="#5dffa9", live_text="#5dffa9", amber="#ffbd59", amber_text="#ffbd59", danger="#ff5c70", sky="#6fb8ff", screen="#020202",
+                     key="inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 12px 32px -16px rgb(0 0 0 / 0.8)",
+                     key_accent="0 0 20px -2px rgb(255 138 44 / 0.35), 0 0 60px -20px rgb(255 138 44 / 0.35)",
+                     float="0 20px 50px -20px rgb(0 0 0 / 0.95)",
+                     page="radial-gradient(70% 40% at 50% -5%, rgb(255 138 44 / 0.14), transparent 70%), radial-gradient(rgb(255 240 220 / 0.035) 1px, transparent 1.2px)"),
+        "extra": """
+[data-skin="bench"] body { background-size: auto, 18px 18px; }
+[data-skin="bench"] .font-display { letter-spacing: 0.02em; }
+[data-skin="bench"] h1 .font-display,
+[data-skin="bench"] h2.font-display { color: var(--color-accent); text-shadow: 0 0 14px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+[data-skin="bench"] .pg-bezel {
+  background: linear-gradient(160deg, #1d1b17, #0d0c0a 55%, #151310);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 24px 60px -24px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(0 0 0 / 0.6);
+}
+[data-skin="bench"] .pg-bezel::before, [data-skin="bench"] .pg-bezel::after { display: none; }
+[data-skin="bench"] .pg-option[aria-checked="true"],
+[data-skin="bench"] .pg-option[aria-pressed="true"],
+[data-skin="bench"] .pg-option[aria-selected="true"] { box-shadow: 0 0 14px -4px var(--color-accent); }
+""",
+    },
     "pocket": {
         "name": "Pocket Glow", "blurb": "Candy pink toy remote",
         "fonts": ("--font-pop", "--font-rounded"), "display_weight": 400,
@@ -237,7 +270,7 @@ def main():
         display, body = s["fonts"]
         shared = "\n".join([
             f"  --font-sans: var({body}), ui-rounded, system-ui, sans-serif;",
-            f"  --font-mono: var({body}), ui-monospace, monospace;",
+            f"  --font-mono: var({s.get('mono', body)}), ui-monospace, monospace;",
             f"  --font-display: var({display}), var({body}), system-ui, sans-serif;",
             f"  --display-weight: {s['display_weight']};",
             f"  --radius-sm: {sm}px;", f"  --radius-md: {md}px;", f"  --radius-lg: {lg}px;", f"  --radius-xl: {xl}px;",
