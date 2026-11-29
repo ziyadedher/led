@@ -188,7 +188,7 @@ export function ImageComposer({
 
       {upload && editing ? (
         <>
-          <div className="border-t border-dashed border-(--color-hairline)" />
+          <div className="border-t border-(--color-hairline)" />
           <CropEditor
             key={upload.id}
             source={upload.source}

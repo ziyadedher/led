@@ -1,23 +1,24 @@
 "use client";
 
 /**
- * Visual chrome for every per-mode composer: corner-bracketed
- * frame + heading bar with a `:: title` left tag and a tiny
- * uppercase status string on the right. The body slot gets the
- * canonical `space-y-5 px-4 py-4` padding by default; composers
- * that own their padding (e.g. an overlay that must cover the
- * full body) opt out with `padded={false}`.
+ * Visual chrome for every per-mode settings form: a machined plate
+ * with a small header (title + live status) and a padded body. The
+ * inspector above it already names the mode in large type, so the
+ * header stays quiet.
  */
 export function ComposerShell({
   title,
+  heading,
   status,
   ariaLabel,
   padded = true,
   children,
 }: {
-  /** Shown after `::` on the left side of the heading. */
+  /** Accessible fallback name for the section. */
   title: string;
-  /** Right-aligned dim status text. */
+  /** Visible header text; defaults to "Settings". */
+  heading?: string;
+  /** Right-aligned status text (announced politely). */
   status?: string;
   ariaLabel?: string;
   /** Set false when the body needs to manage its own padding. */
@@ -25,25 +26,15 @@ export function ComposerShell({
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className="relative border border-(--color-border) bg-(--color-surface)/70 backdrop-blur-sm"
-      aria-label={ariaLabel ?? title}
-    >
-      <CornerBracket pos="tl" />
-      <CornerBracket pos="tr" />
-      <CornerBracket pos="bl" />
-      <CornerBracket pos="br" />
-
-      <header className="flex items-center justify-between border-b border-(--color-border) bg-(--color-surface-2)/40 px-4 py-2">
-        <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-(--color-text-dim)">
-          :: {title}
-        </span>
-        {/* role=status so async transitions (transmitting → ready)
-         * are announced; the changes are otherwise visual-only. */}
+    <section className="plate relative" aria-label={ariaLabel ?? title}>
+      <header className="flex items-center justify-between gap-3 border-b border-(--color-hairline) px-4 py-3">
+        <h3 className="text-[13px] font-semibold text-(--color-text)">
+          {heading ?? "Settings"}
+        </h3>
         {status ? (
           <span
             role="status"
-            className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)"
+            className="min-w-0 truncate font-mono text-[11px] text-(--color-text-faint)"
           >
             {status}
           </span>
@@ -56,10 +47,8 @@ export function ComposerShell({
 }
 
 /**
- * L-shaped bracket at one corner of a parent. Two sizes: `sm` sits
- * flush against an inner border (composer-style chrome), `lg` floats
- * outside the parent for a more dramatic instrument-frame look (the
- * matrix simulator). `pos` picks which corner.
+ * Corner tick marks for a framed object (the matrix bezel). Kept as a
+ * subtle registration-mark motif.
  */
 export function CornerBracket({
   pos,
@@ -70,22 +59,18 @@ export function CornerBracket({
   size?: "sm" | "lg";
   className?: string;
 }) {
-  // Class names enumerated literally so the Tailwind JIT picks them
-  // up from this file. Sizes map to:
-  //   sm — 10×10, sits 1px outside the parent (composer chrome)
-  //   lg — 12×12, sits 6px outside the parent (matrix simulator)
   const SIDES = {
     sm: {
-      tl: "-left-px -top-px h-2.5 w-2.5 border-l border-t",
-      tr: "-right-px -top-px h-2.5 w-2.5 border-r border-t",
-      bl: "-bottom-px -left-px h-2.5 w-2.5 border-b border-l",
-      br: "-bottom-px -right-px h-2.5 w-2.5 border-b border-r",
+      tl: "-left-px -top-px h-2.5 w-2.5 border-l border-t rounded-tl-[6px]",
+      tr: "-right-px -top-px h-2.5 w-2.5 border-r border-t rounded-tr-[6px]",
+      bl: "-bottom-px -left-px h-2.5 w-2.5 border-b border-l rounded-bl-[6px]",
+      br: "-bottom-px -right-px h-2.5 w-2.5 border-b border-r rounded-br-[6px]",
     },
     lg: {
-      tl: "-left-1.5 -top-1.5 h-3 w-3 border-l border-t",
-      tr: "-right-1.5 -top-1.5 h-3 w-3 border-r border-t",
-      bl: "-bottom-1.5 -left-1.5 h-3 w-3 border-b border-l",
-      br: "-bottom-1.5 -right-1.5 h-3 w-3 border-b border-r",
+      tl: "-left-2 -top-2 h-4 w-4 border-l border-t rounded-tl-[10px]",
+      tr: "-right-2 -top-2 h-4 w-4 border-r border-t rounded-tr-[10px]",
+      bl: "-bottom-2 -left-2 h-4 w-4 border-b border-l rounded-bl-[10px]",
+      br: "-bottom-2 -right-2 h-4 w-4 border-b border-r rounded-br-[10px]",
     },
   } as const;
   return (

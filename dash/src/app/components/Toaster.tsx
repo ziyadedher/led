@@ -1,0 +1,79 @@
+"use client";
+
+import {
+  CheckCircleIcon,
+  ExclamationTriangleIcon,
+  InformationCircleIcon,
+  XMarkIcon,
+} from "@heroicons/react/20/solid";
+
+import { FOCUS_RING } from "./ui";
+
+import { dismissToast, useToasts } from "@/utils/toast";
+
+/**
+ * Toast stack. Two live regions: polite for confirmations, assertive
+ * (role=alert) for failures. Sits above the mobile dock (which pads
+ * for the home indicator) and bottom-centre on desktop.
+ */
+export function Toaster() {
+  const toasts = useToasts();
+  const polite = toasts.filter((t) => t.tone !== "error");
+  const errors = toasts.filter((t) => t.tone === "error");
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-4 lg:bottom-6">
+      <div role="alert" className="contents">
+        {errors.map((t) => (
+          <ToastCard key={t.id} toast={t} />
+        ))}
+      </div>
+      <div role="status" aria-live="polite" className="contents">
+        {polite.map((t) => (
+          <ToastCard key={t.id} toast={t} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ToastCard({ toast }: { toast: ReturnType<typeof useToasts>[number] }) {
+  const Icon =
+    toast.tone === "error"
+      ? ExclamationTriangleIcon
+      : toast.tone === "success"
+        ? CheckCircleIcon
+        : InformationCircleIcon;
+  const tone =
+    toast.tone === "error"
+      ? "text-(--color-danger)"
+      : toast.tone === "success"
+        ? "text-(--color-phosphor)"
+        : "text-(--color-accent)";
+  return (
+    <div className="pointer-events-auto flex w-full max-w-md animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-card) border border-(--color-border-strong) bg-(--color-surface-2)/95 py-2 pr-2 pl-3.5 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)] backdrop-blur-md">
+      <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone}`} />
+      <p className="min-w-0 flex-1 text-[14px] text-(--color-text)">{toast.message}</p>
+      {toast.action ? (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action!.run();
+            dismissToast(toast.id);
+          }}
+          className={`min-h-9 shrink-0 rounded-[8px] px-3 text-[14px] font-semibold text-(--color-accent) hover:bg-(--color-accent)/10 coarse:min-h-11 ${FOCUS_RING}`}
+        >
+          {toast.action.label}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => dismissToast(toast.id)}
+        aria-label="Dismiss"
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-(--color-text-faint) hover:text-(--color-text) coarse:h-11 coarse:w-11 ${FOCUS_RING}`}
+      >
+        <XMarkIcon aria-hidden className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}

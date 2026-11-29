@@ -1,64 +1,64 @@
 "use client";
 
 /**
- * Shared instrument-language primitives. These encode the recipes
- * that were previously copy-pasted (and drifting) across the app:
- * the `:: label` micro-label, the VT323 pixel readout, the square
- * status lamp, the danger banner, the empty/overlay state block, and
- * the canonical focus ring.
+ * Shared design-language primitives: section label, numeric readout,
+ * status lamp, danger banner, empty/overlay state, and the canonical
+ * focus ring. Every scene composer builds on these, so restyling here
+ * restyles the whole dash.
  */
 
-/** Canonical focus treatment for interactive chrome. Append
- * `focus-visible:ring-inset` when the element sits flush in a group. */
+/** Canonical focus treatment: a 2px accent outline with an offset,
+ * visible against every dark surface. (Callers that used to append
+ * `focus-visible:ring-inset` still can; it's a harmless no-op.) */
 export const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--color-accent)";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)";
 
-/** The `:: label` micro-label classes, for places that need the raw
- * recipe (e.g. as a <label htmlFor>). Prefer <MicroLabel>. */
+/** Section micro-label classes, for places that need the raw recipe
+ * (e.g. as a <label htmlFor>). Prefer <MicroLabel>. */
 export const MICRO_LABEL_CLASS =
-  "font-mono text-[10px] uppercase tracking-[0.3em] text-(--color-text-dim)";
+  "font-sans text-[13px] font-medium text-(--color-text-muted)";
+
+/** Small uppercase mono "eyebrow" — used for group headers only. */
+export const EYEBROW_CLASS =
+  "font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--color-text-faint)";
 
 /**
- * Uppercase tracked micro-label with the `::` sigil — the one section
- * label of the design language (the stray `//` variant is retired).
+ * Control/section label. Sentence case and readable; the old `::`
+ * sigil is retired (the `sigil` prop is accepted for compatibility and
+ * ignored).
  */
 export function MicroLabel({
   children,
   as: Tag = "span",
   htmlFor,
-  sigil = true,
   className,
 }: {
   children: React.ReactNode;
   as?: "span" | "label" | "div";
   htmlFor?: string;
-  /** Set false for inline uses where the `::` would be noise. */
   sigil?: boolean;
   className?: string;
 }) {
   return (
     <Tag
       htmlFor={htmlFor}
-      className={`${MICRO_LABEL_CLASS} ${className ?? ""}`}
+      className={`${MICRO_LABEL_CLASS} first-letter:uppercase ${className ?? ""}`}
     >
-      {sigil ? ":: " : null}
       {children}
     </Tag>
   );
 }
 
 const PIXEL_SIZE = {
-  sm: "text-[12px]",
-  md: "text-[14px]",
-  lg: "text-[16px]",
-  xl: "text-2xl",
+  sm: "font-mono text-[12px] font-medium",
+  md: "font-mono text-[13px] font-medium",
+  lg: "font-display text-[20px] font-black tracking-[0.02em]",
+  xl: "font-display text-[26px] font-black tracking-[0.02em]",
 } as const;
 
 /**
- * VT323 numeric/glyph readout. Replaces the 19 ad-hoc
- * `style={{ fontFamily: "var(--font-pixel)" }}` call sites; sizes
- * collapse to three roles — sm: chip glyphs, md: standard readout,
- * lg: telemetry value, xl: the header wordmark.
+ * Numeric/glyph readout. Small sizes use tabular mono (a dot-matrix
+ * face is illegible under ~16px); lg/xl use the Doto display face.
  */
 export function PixelValue({
   size = "md",
@@ -71,7 +71,7 @@ export function PixelValue({
 }) {
   return (
     <span
-      className={`font-pixel leading-none tabular-nums ${PIXEL_SIZE[size]} ${className ?? ""}`}
+      className={`leading-none tabular-nums ${PIXEL_SIZE[size]} ${className ?? ""}`}
     >
       {children}
     </span>
@@ -88,11 +88,7 @@ const LAMP_TONE: Record<LampTone, { bg: string; glow: string | null }> = {
   faint: { bg: "bg-(--color-text-faint)", glow: null },
 };
 
-/**
- * Square status lamp — the deliberate instrument-panel cue (LED
- * package, not a web dot). One geometry everywhere; previously split
- * between rounded-full and rounded-[1px] copies.
- */
+/** Round status LED. Decorative: state is always also spelled in text. */
 export function Lamp({
   tone,
   pulse = false,
@@ -101,7 +97,6 @@ export function Lamp({
 }: {
   tone: LampTone;
   pulse?: boolean;
-  /** Render the colored halo (skip for quiet/inactive lamps). */
   glow?: boolean;
   className?: string;
 }) {
@@ -110,21 +105,17 @@ export function Lamp({
     <span
       aria-hidden
       className={[
-        "inline-block h-1.5 w-1.5 shrink-0 rounded-[1px]",
+        "inline-block h-2 w-2 shrink-0 rounded-full",
         t.bg,
         pulse ? "animate-pulse" : "",
         className ?? "",
       ].join(" ")}
-      style={glow && t.glow ? { boxShadow: `0 0 6px ${t.glow}` } : undefined}
+      style={glow && t.glow ? { boxShadow: `0 0 8px ${t.glow}` } : undefined}
     />
   );
 }
 
-/**
- * Canonical danger banner. role="alert" is built in so async failures
- * (transmit, decode, reorder) are announced — three of the six
- * previous hand-rolled copies forgot it.
- */
+/** Danger banner with role="alert" built in. */
 export function Alert({
   children,
   center = false,
@@ -138,8 +129,8 @@ export function Alert({
     <p
       role="alert"
       className={[
-        "border border-(--color-danger)/40 bg-(--color-danger)/5 px-3 py-2",
-        "font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-danger)",
+        "rounded-(--radius-control) border border-(--color-danger)/40 bg-(--color-danger)/8 px-3 py-2.5",
+        "text-[13px] text-(--color-danger) first-letter:uppercase",
         center ? "text-center" : "",
         className ?? "",
       ].join(" ")}
@@ -149,11 +140,7 @@ export function Alert({
   );
 }
 
-/**
- * Stacked title + detail state block. `block` is the bordered
- * empty-state card, `overlay` floats over the simulator, `dashed` is
- * the compact side-rail variant.
- */
+/** Stacked title + detail state block. */
 export function EmptyState({
   title,
   detail,
@@ -164,30 +151,49 @@ export function EmptyState({
   title: string;
   detail?: string;
   variant?: "block" | "overlay" | "dashed";
-  /** `danger` renders the title in the danger tone (offline states). */
   tone?: "default" | "danger";
   className?: string;
 }) {
   const chrome = {
     block:
-      "flex flex-col items-center gap-2 border border-dashed border-(--color-border) bg-(--color-surface)/40 px-4 py-10 text-center",
+      "flex flex-col items-center gap-1.5 rounded-(--radius-card) border border-dashed border-(--color-border) bg-(--color-surface)/40 px-4 py-10 text-center",
     overlay:
-      "pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/40 text-center backdrop-blur-[1px]",
+      "pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/55 text-center backdrop-blur-[2px]",
     dashed:
-      "flex flex-col items-center gap-1 border border-dashed border-(--color-border) px-2 py-3 text-center",
+      "flex flex-col items-center gap-1 rounded-(--radius-control) border border-dashed border-(--color-border) px-3 py-4 text-center",
   }[variant];
-  const titleSize = variant === "overlay" ? "text-[11px]" : "text-[10px]";
   const titleTone =
-    tone === "danger" ? "text-(--color-danger)" : "text-(--color-text-dim)";
+    tone === "danger" ? "text-(--color-danger)" : "text-(--color-text-muted)";
 
   return (
-    <div className={`${chrome} font-mono uppercase ${className ?? ""}`}>
-      <p className={`${titleSize} tracking-[0.3em] ${titleTone}`}>{title}</p>
+    <div className={`${chrome} ${className ?? ""}`}>
+      <p className={`text-[14px] font-medium first-letter:uppercase ${titleTone}`}>
+        {title}
+      </p>
       {detail ? (
-        <p className="text-[9px] tracking-[0.25em] text-(--color-text-faint)">
+        <p className="max-w-[28ch] text-[13px] text-(--color-text-faint) first-letter:uppercase">
           {detail}
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Small inline spinner (CSS only, frozen under reduced motion). */
+export function Spinner({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent ${className ?? ""}`}
+    />
+  );
+}
+
+/** Keyboard key cap for shortcut hints. */
+export function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="inline-flex min-w-5 items-center justify-center rounded-[5px] border border-(--color-border-strong) bg-(--color-surface-2) px-1 font-mono text-[11px] leading-[18px] text-(--color-text-dim)">
+      {children}
+    </kbd>
   );
 }

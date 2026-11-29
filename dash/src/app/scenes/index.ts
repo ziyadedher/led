@@ -1,14 +1,33 @@
 /**
- * Scene registry. One entry per renderable mode; each entry owns
- * its parse helper, its composer component, and the function that
- * builds the WASM-bound `Mode` payload (the per-tick render input)
- * from saved config + ephemeral inputs (typed message, current
- * time, life lattice).
+ * Scene registry. One entry per renderable mode; each entry owns its
+ * parse helper, its settings composer, and the function that builds
+ * the WASM-bound `Mode` payload (the per-tick render input) from saved
+ * config + ephemeral inputs (typed message, current time, life cells).
+ * page.tsx looks up `SCENES[panel.mode]`; the mode gallery, the live
+ * preview and the gallery thumbnails are all driven from here and
+ * from `MODES` in types.ts, so there is nothing else to wire up in the
+ * UI.
  *
- * Page.tsx looks up `SCENES[panel.mode]` and uses its members
- * directly — adding a new scene means: write a module under
- * src/app/scenes/, add it to PanelMode in actions.ts, add a MODES
- * entry in types.ts, and register it here.
+ * ── Adding a scene (dash side) ──────────────────────────────────────
+ *  1. types.ts: add the config type + `DEFAULT_X_CONFIG` /
+ *     `defaultXConfig()` mirroring the Rust struct, add `{ X: ... }`
+ *     to the `Mode` union (key = the Rust `Mode` variant name).
+ *  2. actions.ts: add the id to the `PanelMode` union.
+ *  3. scenes/x.tsx: export `parseXConfig(raw: unknown)` (must return
+ *     defaults for `undefined`, used for the gallery thumbnail) and
+ *     `XComposer({ panelId, config })`. Build the form from the shared
+ *     primitives (ComposerShell, ControlRow, Fader, SegmentedToggle,
+ *     CheckRow, SolidColorPicker) and persist with `useComposerConfig`.
+ *  4. Register it below with `scene(parseXConfig, build, XComposer)`.
+ *  5. types.ts MODES: add `{ id, label, blurb, category, keywords }`.
+ *     That alone puts it in the gallery (with an auto-rendered
+ *     thumbnail) and the inspector.
+ *  6. Only if it never moves once drawn, add its wire key to
+ *     STATIC_WIRE in components/MatrixPreview.tsx (default: animated).
+ *  7. Bump the poster cache VERSION in utils/matrix/posters.ts if you
+ *     change an existing scene's default look.
+ * Outside the dash: display-core + driver arms, the MCP route's
+ * set_mode enum/schema, and a `wasm-pack build` of dash/wasm-sim.
  */
 
 import {

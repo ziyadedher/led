@@ -94,7 +94,7 @@ export function PlasmaComposer({
         />
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader
@@ -111,7 +111,7 @@ export function PlasmaComposer({
         ariaLabel="Plasma speed"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Scale */}
       <Fader

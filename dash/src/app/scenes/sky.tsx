@@ -88,7 +88,7 @@ export function SkyComposer({ panelId, config }: { panelId: string; config: SkyS
         />
       </ControlRow>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <ControlRow label="observer">
         <div className="flex items-center gap-3">
@@ -108,11 +108,11 @@ export function SkyComposer({ panelId, config }: { panelId: string; config: SkyS
           />
         </div>
       </ControlRow>
-      <p className="font-mono text-[9px] tracking-wide text-(--color-text-faint)">
+      <p className="text-[12.5px] text-(--color-text-faint)">
         set your coordinates — everything is computed locally, no network
       </p>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <SolidColorPicker
         value={draft.color}
@@ -161,7 +161,7 @@ function CoordInput({
 
   return (
     <label className="flex items-center gap-1.5">
-      <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-(--color-text-faint)">
+      <span className="text-[12.5px] text-(--color-text-faint)">
         {label}
       </span>
       <input
@@ -182,7 +182,7 @@ function CoordInput({
         autoComplete="off"
         inputMode="decimal"
         aria-label={`Observer ${label === "lat" ? "latitude" : "longitude"} in degrees`}
-        className="w-20 border border-(--color-border) bg-(--color-surface-2) px-2 py-1 text-right font-mono text-[10px] tabular-nums text-(--color-text) focus:border-(--color-accent) focus:outline-none"
+        className="h-10 w-24 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 px-2.5 text-right font-mono text-[14px] coarse:h-11 tabular-nums text-(--color-text) focus:border-(--color-accent) focus:outline-none"
       />
     </label>
   );

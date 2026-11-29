@@ -101,7 +101,7 @@ export function FxComposer({
           role="radiogroup"
           aria-label="Effect"
           onKeyDown={effectRadio.onKeyDown}
-          className="grid grid-cols-2 gap-px border border-(--color-border) bg-(--color-border) sm:grid-cols-5"
+          className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-5"
         >
           {EFFECTS.map((e, i) => {
             const active = e.id === draft.effect;
@@ -114,14 +114,14 @@ export function FxComposer({
                   FOCUS_RING,
                   "focus-visible:ring-inset",
                   active
-                    ? "bg-(--color-bg) text-(--color-accent)"
+                    ? "bg-(--color-accent)/12 text-(--color-accent)"
                     : "bg-(--color-surface)/70 text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
                 ].join(" ")}
               >
                 <span
                   aria-hidden
                   className={[
-                    "flex h-7 w-7 shrink-0 items-center justify-center border font-pixel text-[18px] leading-none",
+                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border font-mono text-[15px] leading-none",
                     active
                       ? "border-(--color-accent)/60 bg-(--color-accent)/10 text-(--color-accent)"
                       : "border-(--color-border) bg-(--color-bg)/60 text-(--color-text-dim)",
@@ -129,7 +129,7 @@ export function FxComposer({
                 >
                   {e.glyph}
                 </span>
-                <span className="w-full truncate text-center font-mono text-[10px] uppercase tracking-[0.2em]">
+                <span className="w-full truncate text-center text-[12.5px]">
                   {e.label}
                 </span>
               </button>
@@ -138,7 +138,7 @@ export function FxComposer({
         </div>
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Palette */}
       <div className="space-y-2.5">
@@ -158,7 +158,7 @@ export function FxComposer({
         />
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Speed */}
       <Fader

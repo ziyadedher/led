@@ -67,7 +67,7 @@ export function PhysarumComposer({
         ariaLabel="Agent count"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Trail persistence */}
       <Fader
@@ -96,7 +96,7 @@ export function PhysarumComposer({
         ariaLabel="Sim speed"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Trail color */}
       <div>

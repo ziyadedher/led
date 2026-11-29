@@ -64,7 +64,7 @@ export function FluidComposer({
         ariaLabel="Swirl strength"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Sim rate */}
       <Fader
@@ -81,7 +81,7 @@ export function FluidComposer({
         ariaLabel="Sim speed"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* First dye color */}
       <div>
@@ -94,7 +94,7 @@ export function FluidComposer({
         />
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Second dye color */}
       <div>

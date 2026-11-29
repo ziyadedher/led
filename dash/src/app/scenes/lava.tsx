@@ -64,7 +64,7 @@ export function LavaComposer({
         ariaLabel="Blob count"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Motion + edge character */}
       <Fader
@@ -93,7 +93,7 @@ export function LavaComposer({
         ariaLabel="Goo softness"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Blob core color */}
       <div>
@@ -106,7 +106,7 @@ export function LavaComposer({
         />
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Lamp fluid (background) color */}
       <div>

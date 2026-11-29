@@ -1,42 +1,76 @@
 "use client";
 
-import { MicroLabel } from "./ui";
+import { Switch } from "@headlessui/react";
+
+import { FOCUS_RING, MicroLabel } from "./ui";
 
 /**
- * Instrument checkbox row — square check, one size, one focus
- * treatment. Replaces three hand-rolled copies (per-letter phase,
- * depth shade, paint grid) that had drifted in size and ring-offset.
+ * Labeled on/off switch row — a hardware-style toggle with a 44px
+ * touch target. (Formerly a tiny checkbox.)
  */
 export function CheckRow({
   label,
   hint,
   checked,
   onChange,
-  sigil = true,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
-  /** Set false for compact inline rows (e.g. paint's grid toggle). */
+  /** Accepted for compatibility; ignored. */
   sigil?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-3">
+    <div className="flex items-center justify-between gap-3">
       <span className="flex min-w-0 flex-col gap-0.5">
-        <MicroLabel sigil={sigil}>{label}</MicroLabel>
+        <MicroLabel>{label}</MicroLabel>
         {hint ? (
-          <span className="font-mono text-[9px] tracking-wide text-(--color-text-faint)">
+          <span className="text-[12px] text-(--color-text-faint) first-letter:uppercase">
             {hint}
           </span>
         ) : null}
       </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-3.5 w-3.5 shrink-0 rounded-[1px] border-(--color-border-strong) bg-(--color-bg) text-(--color-accent) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--color-accent) focus-visible:ring-offset-1 focus-visible:ring-offset-(--color-bg)"
-      />
-    </label>
+      <Toggle checked={checked} onChange={onChange} label={label} />
+    </div>
+  );
+}
+
+/** Bare switch, for inline use. */
+export function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <Switch
+      checked={checked}
+      onChange={onChange}
+      aria-label={label}
+      className={`group relative inline-flex h-9 w-12 shrink-0 items-center justify-center rounded-full coarse:h-11 ${FOCUS_RING}`}
+    >
+      <span
+        aria-hidden
+        className={[
+          "relative inline-flex h-6 w-11 items-center rounded-full border transition-colors",
+          checked
+            ? "border-(--color-accent) bg-(--color-accent)/25"
+            : "border-(--color-border-strong) bg-(--color-surface-3)",
+        ].join(" ")}
+      >
+        <span
+          className={[
+            "inline-block h-[18px] w-[18px] rounded-full transition-transform duration-150",
+            checked
+              ? "translate-x-[22px] bg-(--color-accent) shadow-[0_0_8px_var(--color-accent)]"
+              : "translate-x-[3px] bg-(--color-text-dim)",
+          ].join(" ")}
+        />
+      </span>
+    </Switch>
   );
 }

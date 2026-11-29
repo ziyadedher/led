@@ -572,46 +572,57 @@ export function defaultSwarmConfig(): SwarmSceneConfig {
   return { ...DEFAULT_SWARM_CONFIG, color: { ...DEFAULT_SWARM_CONFIG.color } };
 }
 
-/** Mode-switcher grouping. The flat tile grid stopped scaling past
- * a dozen modes; tiles render per-category in the switcher. */
+/** Mode-gallery grouping. Sections render in this order. */
 export type ModeCategory = "signal" | "canvas" | "ambient" | "lab" | "diag";
 
 export const MODE_CATEGORIES: { id: ModeCategory; label: string; blurb: string }[] = [
-  { id: "signal", label: "signal", blurb: "words & time" },
-  { id: "canvas", label: "canvas", blurb: "your pixels" },
-  { id: "ambient", label: "ambient", blurb: "procedural motion" },
-  { id: "lab", label: "lab", blurb: "living simulations" },
-  { id: "diag", label: "diag", blurb: "panel health" },
+  { id: "signal", label: "Words & time", blurb: "Messages, clocks and the sky" },
+  { id: "canvas", label: "Your pictures", blurb: "Upload, animate or draw pixels" },
+  { id: "ambient", label: "Ambient", blurb: "Calm procedural motion" },
+  { id: "lab", label: "Simulations", blurb: "Living systems that evolve" },
+  { id: "diag", label: "Diagnostics", blurb: "Check the panel's health" },
 ];
 
 export type ModeMeta = {
   id: PanelMode;
+  /** Short display name (sentence case). */
   label: string;
+  /** One readable line describing what it looks like. */
   blurb: string;
   category: ModeCategory;
+  /** Extra search terms for the gallery filter. */
+  keywords?: string;
 };
 
+/**
+ * Every switchable mode, in gallery order. Adding a scene? See the
+ * checklist at the top of scenes/index.ts.
+ */
 export const MODES: ModeMeta[] = [
-  { id: "text", label: "text", blurb: "scrolling text payloads", category: "signal" },
-  { id: "clock", label: "clock", blurb: "current local time", category: "signal" },
-  { id: "pong", label: "pong clock", blurb: "the score is the time", category: "signal" },
-  { id: "sky", label: "sky", blurb: "moon · sun · terminator", category: "signal" },
-  { id: "image", label: "image", blurb: "static 64×64 bitmap", category: "canvas" },
-  { id: "gif", label: "gif", blurb: "animated frame loop", category: "canvas" },
-  { id: "paint", label: "paint", blurb: "pixel-grid editor", category: "canvas" },
-  { id: "plasma", label: "plasma", blurb: "drifting sine fields", category: "ambient" },
-  { id: "warp", label: "warp", blurb: "domain-warped noise flow", category: "ambient" },
-  { id: "fire", label: "fire", blurb: "procedural flame", category: "ambient" },
-  { id: "rain", label: "rain", blurb: "digital rain streams", category: "ambient" },
-  { id: "starfield", label: "starfield", blurb: "warp toward the glass", category: "ambient" },
-  { id: "lava", label: "lava", blurb: "slow metaball lamp", category: "ambient" },
-  { id: "fx", label: "fx", blurb: "demoscene effect pack", category: "ambient" },
-  { id: "shapes", label: "shapes", blurb: "rotating 3d wireframes", category: "ambient" },
-  { id: "life", label: "life", blurb: "ambient cellular automaton", category: "lab" },
-  { id: "physarum", label: "physarum", blurb: "slime-mold vein networks", category: "lab" },
-  { id: "rd", label: "reaction", blurb: "gray-scott diffusion", category: "lab" },
-  { id: "fluid", label: "fluid", blurb: "dye in a stable-fluids field", category: "lab" },
-  { id: "sand", label: "sand", blurb: "falling grains · hourglass", category: "lab" },
-  { id: "swarm", label: "swarm", blurb: "boids with light trails", category: "lab" },
-  { id: "test", label: "test", blurb: "diagnostic patterns", category: "diag" },
+  { id: "text", label: "Messages", blurb: "Scrolling text from the message queue", category: "signal", keywords: "text marquee words queue send" },
+  { id: "clock", label: "Clock", blurb: "The current time, big and clear", category: "signal", keywords: "time hours digital" },
+  { id: "pong", label: "Pong clock", blurb: "Two paddles play; the score is the time", category: "signal", keywords: "game retro time" },
+  { id: "sky", label: "Sky", blurb: "Tonight's moon, the sun, or day and night", category: "signal", keywords: "moon sun phase astronomy terminator" },
+  { id: "image", label: "Image", blurb: "Show a photo or picture you upload", category: "canvas", keywords: "photo picture upload bitmap png jpg" },
+  { id: "gif", label: "GIF", blurb: "Loop an animated GIF you upload", category: "canvas", keywords: "animation upload loop" },
+  { id: "paint", label: "Paint", blurb: "Draw pixel art right on the grid", category: "canvas", keywords: "draw pixel art brush doodle" },
+  { id: "plasma", label: "Plasma", blurb: "Soft, drifting waves of colour", category: "ambient", keywords: "sine waves colour" },
+  { id: "warp", label: "Warp", blurb: "Flowing, marbled noise", category: "ambient", keywords: "noise flow marble domain" },
+  { id: "fire", label: "Fire", blurb: "A crackling fireplace", category: "ambient", keywords: "flame fireplace cozy" },
+  { id: "rain", label: "Digital rain", blurb: "Falling streams of green code", category: "ambient", keywords: "matrix code streams" },
+  { id: "starfield", label: "Starfield", blurb: "Flying through the stars", category: "ambient", keywords: "space stars warp hyperspace" },
+  { id: "lava", label: "Lava lamp", blurb: "Slow, gooey blobs rising and falling", category: "ambient", keywords: "lava lamp metaballs blobs" },
+  { id: "fx", label: "Demo effects", blurb: "Classic demoscene tunnels, twisters and more", category: "ambient", keywords: "demoscene tunnel rotozoom julia black hole" },
+  { id: "shapes", label: "3D shapes", blurb: "Spinning wireframe cubes and friends", category: "ambient", keywords: "cube wireframe 3d torus hypercube" },
+  { id: "life", label: "Game of Life", blurb: "Conway's cells being born and dying", category: "lab", keywords: "conway cellular automaton" },
+  { id: "physarum", label: "Slime mould", blurb: "Glowing vein networks that grow", category: "lab", keywords: "physarum veins network organic" },
+  { id: "rd", label: "Reaction", blurb: "Coral and fingerprint patterns forming", category: "lab", keywords: "reaction diffusion gray scott coral turing" },
+  { id: "fluid", label: "Fluid", blurb: "Two colours of ink swirling in water", category: "lab", keywords: "ink smoke swirl" },
+  { id: "sand", label: "Sand", blurb: "Falling grains piling up like an hourglass", category: "lab", keywords: "hourglass grains particles" },
+  { id: "swarm", label: "Swarm", blurb: "A flock of birds leaving light trails", category: "lab", keywords: "boids flock birds" },
+  { id: "test", label: "Test pattern", blurb: "Colour bars and grids to check the panel", category: "diag", keywords: "diagnostic bars debug" },
 ];
+
+/** Metadata for a mode id (unknown ids fall back to the first entry). */
+export const modeMeta = (id: PanelMode): ModeMeta =>
+  MODES.find((m) => m.id === id) ?? MODES[0];

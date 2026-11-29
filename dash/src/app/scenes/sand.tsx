@@ -66,7 +66,7 @@ export function SandComposer({ panelId, config }: { panelId: string; config: San
         ariaLabel="Pour rate"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <ControlRow label="cycle" hint="fill window before the drain opens">
         <SegmentedToggle
@@ -80,7 +80,7 @@ export function SandComposer({ panelId, config }: { panelId: string; config: San
         />
       </ControlRow>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <CheckRow
         label="rainbow strata"
@@ -89,13 +89,13 @@ export function SandComposer({ panelId, config }: { panelId: string; config: San
         onChange={(rainbow) => update({ ...draft, rainbow })}
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Grain color — rainbow strata override it, so (mirroring
        * starfield's thermal-tint row) the picker only renders when it
        * would actually take effect. */}
       {draft.rainbow ? (
-        <p className="font-mono text-[9px] tracking-wide text-(--color-text-faint)">
+        <p className="text-[12.5px] text-(--color-text-faint)">
           grain color follows the strata while rainbow is on
         </p>
       ) : (

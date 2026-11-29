@@ -19,10 +19,8 @@ import {
   EmptyState,
   FOCUS_RING,
   Lamp,
-  PixelValue,
 } from "@/app/components/ui";
 import { entries, type TextEntryItem } from "@/utils/actions";
-import { pad } from "@/utils/format";
 
 const VISIBLE_SLOTS = 7;
 
@@ -71,16 +69,16 @@ export function EntriesList() {
   const items = dragOrder ?? serverItems;
 
   if (entriesData.isLoading) {
-    return <EmptyState variant="block" title="loading messages ···" />;
+    return <EmptyState variant="block" title="Loading messages…" />;
   }
   if (entriesData.error || !entriesData.data) {
-    return <Alert center>err: read failed</Alert>;
+    return <Alert center>Couldn&apos;t load the message queue.</Alert>;
   }
   if (items.length === 0) {
     return (
       <EmptyState
-        title="nothing on the wall"
-        detail="transmit a payload to begin"
+        title="Nothing on the wall yet"
+        detail="Send a message and it shows up here and on the panel."
       />
     );
   }
@@ -112,7 +110,7 @@ export function EntriesList() {
     } catch {
       // actions.ts already rolled back the optimistic cache; tell the
       // user why the list jumped back.
-      setActionError("reorder failed · order restored");
+      setActionError("Couldn't reorder; the previous order is back.");
     } finally {
       // Drop back to the (now-authoritative or rolled-back) SWR cache.
       setDragOrder(null);
@@ -132,7 +130,7 @@ export function EntriesList() {
     try {
       await entries.reorder.call(panelId, ids);
     } catch {
-      setActionError("reorder failed · order restored");
+      setActionError("Couldn't reorder; the previous order is back.");
     }
   };
 
@@ -142,47 +140,42 @@ export function EntriesList() {
     try {
       await entries.delete.call(panelId, entry.id);
     } catch {
-      setActionError(`delete failed · "${entry.data.text}" restored`);
+      setActionError(`Couldn't delete “${entry.data.text}”; it's been restored.`);
     }
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.25em] tabular-nums text-(--color-text-faint)">
-        <span className="flex items-baseline gap-2">
-          <span>loaded</span>
-          <PixelValue size="sm" className="text-(--color-text)">
-            {pad(items.length)}
-          </PixelValue>
-          <span>·</span>
-          <span>on-air</span>
-          <PixelValue size="sm" className="text-(--color-phosphor)">
-            {pad(visibleCount)}
-          </PixelValue>
-          {/* Seven-slot VU bargraph mirroring the on-air window; the
-              text counts carry the info for screen readers. Bottom
-              edges sit on the counts baseline (a textless flex item's
-              baseline is its bottom margin edge). */}
-          <span aria-hidden className="flex gap-px">
-            {Array.from({ length: VISIBLE_SLOTS }, (_, slot) => (
-              <span
-                key={slot}
-                className={[
-                  "h-2 w-1",
-                  slot < visibleCount ? "bg-(--color-phosphor)" : "bg-white/5",
-                ].join(" ")}
-                style={
-                  slot < visibleCount
-                    ? { boxShadow: "0 0 4px var(--color-phosphor)" }
-                    : undefined
-                }
-              />
-            ))}
-            {items.length > VISIBLE_SLOTS ? (
-              // Overflow cell: messages queued beyond the on-air window.
-              <span className="h-2 w-1 animate-pulse bg-(--color-amber)" />
-            ) : null}
-          </span>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-3 text-[13px] text-(--color-text-dim)">
+        <span>
+          <span className="font-semibold text-(--color-phosphor)">{visibleCount}</span> on the
+          panel
+          {items.length > visibleCount ? (
+            <>
+              {" · "}
+              <span className="font-semibold text-(--color-text)">
+                {items.length - visibleCount}
+              </span>{" "}
+              waiting
+            </>
+          ) : null}
+        </span>
+        {/* Seven-slot meter mirroring the on-air window. */}
+        <span aria-hidden className="flex gap-[3px]">
+          {Array.from({ length: VISIBLE_SLOTS }, (_, slot) => (
+            <span
+              key={slot}
+              className={[
+                "h-2 w-2 rounded-full",
+                slot < visibleCount ? "bg-(--color-phosphor)" : "bg-white/8",
+              ].join(" ")}
+              style={
+                slot < visibleCount
+                  ? { boxShadow: "0 0 5px var(--color-phosphor)" }
+                  : undefined
+              }
+            />
+          ))}
         </span>
       </div>
 
@@ -192,7 +185,7 @@ export function EntriesList() {
         axis="y"
         values={items}
         onReorder={handleReorder}
-        className="bezel-recessed flex flex-col gap-px border border-(--color-border) bg-(--color-surface)/40"
+        className="flex flex-col gap-1.5"
       >
         <AnimatePresence initial={false}>
           {items.map((entry, index) => (
@@ -266,94 +259,66 @@ function Row({
     }
     wasConfirming.current = confirming;
   }, [confirming]);
-  // Shared visibility gate for the per-row controls: always reachable
-  // on touch (no :hover there), revealed on hover/focus on sm+.
+
+  // Row controls are always visible on touch; on hover-capable
+  // devices they fade in on hover/focus (keyboard users still reach
+  // them — focus-within reveals).
   const revealOnHover =
-    "sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100";
+    "can-hover:opacity-0 can-hover:group-hover:opacity-100 can-hover:group-focus-within:opacity-100";
+  const iconBtn = `flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-(--color-text-faint) transition-colors hover:bg-(--color-surface-3) hover:text-(--color-text) disabled:opacity-30 disabled:hover:bg-transparent coarse:h-10 coarse:w-10 ${FOCUS_RING}`;
 
   return (
     <Reorder.Item
       value={entry}
       dragListener={false}
       dragControls={controls}
-      // Commit the final order once the drag settles, not on every
-      // intermediate onReorder move.
       onDragEnd={onDragCommit}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.15 }}
       whileDrag={{
-        scale: 1.01,
-        boxShadow:
-          "0 4px 16px rgba(0,0,0,0.6), 0 0 0 1px var(--color-accent)",
+        scale: 1.015,
+        boxShadow: "0 10px 30px rgba(0,0,0,0.6), 0 0 0 1px var(--color-accent)",
         zIndex: 10,
       }}
       className={[
-        "group relative flex select-none items-center gap-2 border-l-2 px-3 py-2 transition-colors",
+        "group relative flex items-center gap-1 rounded-(--radius-control) border py-1 pr-1 pl-1 select-none",
         visible
-          ? "border-(--color-phosphor) bg-(--color-phosphor)/5"
-          : "border-transparent bg-transparent",
+          ? "border-(--color-phosphor)/25 bg-(--color-phosphor)/[0.05] shadow-[inset_3px_0_0_var(--color-phosphor)]"
+          : "border-(--color-border) bg-(--color-surface)/60",
       ].join(" ")}
     >
       <button
         type="button"
-        // touch-none so the browser doesn't claim the gesture for
-        // scrolling once a drag starts from the handle.
         onPointerDown={(e) => controls.start(e)}
-        className={[
-          "flex min-h-8 min-w-8 shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing",
-          visible ? "text-(--color-phosphor)/70" : "text-(--color-text-faint)",
-          FOCUS_RING,
-        ].join(" ")}
-        aria-label={`Drag to reorder "${text}"`}
+        className={`${iconBtn} cursor-grab touch-none active:cursor-grabbing`}
+        aria-label={`Drag to reorder “${text}”`}
       >
-        <Bars3Icon aria-hidden className="h-3 w-3" />
+        <Bars3Icon aria-hidden className="h-4 w-4" />
       </button>
 
-      {/* Decorative slot number — position is already conveyed by list
-          order and the move-button labels. */}
-      <span aria-hidden className="shrink-0">
-        <PixelValue
-          size="sm"
-          className={
-            visible ? "text-(--color-phosphor)" : "text-(--color-text-faint)"
-          }
+      <span className="flex min-w-0 flex-1 flex-col py-1 pl-1">
+        <span
+          className={`truncate font-mono text-[14px] ${visible ? "text-(--color-text)" : "text-(--color-text-muted)"}`}
         >
-          {pad(index + 1)}
-        </PixelValue>
-      </span>
-
-      <span
-        className={[
-          "min-w-0 flex-1 truncate font-mono text-sm",
-          visible ? "text-(--color-text)" : "text-(--color-text-muted)",
-        ].join(" ")}
-      >
-        {text}
-      </span>
-
-      {visible ? (
-        // The chip text stays in the a11y tree — on-air vs queued is the
-        // one piece of state that matters here. Only the lamp is
-        // decorative (Lamp is aria-hidden internally).
-        <span className="flex shrink-0 items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.25em] text-(--color-phosphor)">
-          <Lamp tone="phosphor" pulse />
-          on-air
+          {text}
         </span>
-      ) : (
-        <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.25em] text-(--color-text-faint)">
-          queued
+        <span
+          className={`flex items-center gap-1.5 text-[11.5px] ${visible ? "text-(--color-phosphor)" : "text-(--color-text-faint)"}`}
+        >
+          {visible ? <Lamp tone="phosphor" glow={false} className="h-1.5 w-1.5" /> : null}#{index + 1} ·{" "}
+          {visible ? "On the panel" : "Waiting"}
         </span>
-      )}
+      </span>
 
       <span className={`flex shrink-0 items-center ${revealOnHover}`}>
         <button
           type="button"
           onClick={() => onMove(-1)}
           disabled={index === 0}
-          className={`flex min-h-8 min-w-8 cursor-pointer items-center justify-center text-(--color-text-faint) transition-colors hover:text-(--color-text) disabled:cursor-default disabled:text-(--color-text-faint)/30 ${FOCUS_RING}`}
-          aria-label={`Move "${text}" up to position ${index}`}
+          className={iconBtn}
+          aria-label={`Move “${text}” up to position ${index}`}
         >
           <ChevronUpIcon className="h-4 w-4" />
         </button>
@@ -361,16 +326,14 @@ function Row({
           type="button"
           onClick={() => onMove(1)}
           disabled={index === total - 1}
-          className={`flex min-h-8 min-w-8 cursor-pointer items-center justify-center text-(--color-text-faint) transition-colors hover:text-(--color-text) disabled:cursor-default disabled:text-(--color-text-faint)/30 ${FOCUS_RING}`}
-          aria-label={`Move "${text}" down to position ${index + 2}`}
+          className={iconBtn}
+          aria-label={`Move “${text}” down to position ${index + 2}`}
         >
           <ChevronDownIcon className="h-4 w-4" />
         </button>
       </span>
 
       {confirming ? (
-        // Two-step confirm: avoids an irreversible delete from a single
-        // mis-tap on the small per-row control. Escape backs out.
         <span
           className="flex shrink-0 items-center gap-1"
           onKeyDown={(e) => {
@@ -379,21 +342,20 @@ function Row({
         >
           <button
             type="button"
-            // Pull focus so the keyboard flow is arm → Enter/Escape.
             autoFocus
             onClick={onDelete}
-            className={`flex min-h-8 cursor-pointer items-center border border-(--color-danger)/50 bg-(--color-danger)/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.2em] text-(--color-danger) transition-colors hover:bg-(--color-danger)/20 ${FOCUS_RING}`}
-            aria-label={`Confirm delete message "${text}"`}
+            className={`flex h-9 items-center rounded-[8px] bg-(--color-danger) px-3 text-[13px] font-semibold text-black coarse:h-10 ${FOCUS_RING}`}
+            aria-label={`Confirm delete message “${text}”`}
           >
-            delete
+            Delete
           </button>
           <button
             type="button"
             onClick={onCancel}
-            className={`flex min-h-8 cursor-pointer items-center px-2 py-1 font-mono text-[9px] uppercase tracking-[0.2em] text-(--color-text-faint) transition-colors hover:text-(--color-text) ${FOCUS_RING}`}
+            className={`flex h-9 items-center rounded-[8px] px-2.5 text-[13px] text-(--color-text-dim) hover:text-(--color-text) coarse:h-10 ${FOCUS_RING}`}
             aria-label="Cancel delete"
           >
-            cancel
+            Cancel
           </button>
         </span>
       ) : (
@@ -401,11 +363,8 @@ function Row({
           type="button"
           ref={trashRef}
           onClick={onArm}
-          // Touch devices don't fire :hover, so the group-hover gate
-          // would render the button unreachable; show it always there.
-          // 32px min hit target for touch (the icon stays small).
-          className={`flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center text-(--color-text-faint) transition-colors hover:text-(--color-danger) ${revealOnHover} ${FOCUS_RING}`}
-          aria-label={`Delete message "${text}"`}
+          className={`${iconBtn} hover:text-(--color-danger) ${revealOnHover}`}
+          aria-label={`Delete message “${text}”`}
         >
           <TrashIcon className="h-4 w-4" />
         </button>

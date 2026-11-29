@@ -48,7 +48,7 @@ export function TestComposer({
 
   return (
     <ComposerShell title="test" status="diagnostic patterns" ariaLabel="Test pattern configuration">
-      <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-text-faint)">
+      <p className="text-[12.5px] text-(--color-text-faint)">
         static patterns for diagnosing dead pixels, geometry,
         PWM linearity, moiré.
       </p>
@@ -74,13 +74,13 @@ export function TestComposer({
             >
               <span
                 className={[
-                  "font-mono text-[11px] uppercase tracking-[0.25em]",
+                  "font-mono text-[11px]",
                   active ? "text-(--color-accent)" : "text-(--color-text)",
                 ].join(" ")}
               >
                 {p.label}
               </span>
-              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-(--color-text-faint)">
+              <span className="text-[12.5px] text-(--color-text-faint)">
                 {p.blurb}
               </span>
             </button>

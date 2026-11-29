@@ -1,12 +1,12 @@
 "use client";
 
-import { Switch } from "@headlessui/react";
 import { useState } from "react";
 
 import { CheckRow } from "@/app/components/CheckRow";
 import { Fader } from "@/app/components/Fader";
 import { SolidColorPicker } from "@/app/components/SolidColorPicker";
-import { FOCUS_RING, MicroLabel } from "@/app/components/ui";
+import { SegmentedToggle } from "@/app/components/SegmentedToggle";
+import { MicroLabel } from "@/app/components/ui";
 import { LED_ORANGE } from "@/utils/color";
 
 export type ColorState =
@@ -61,43 +61,15 @@ export function ColorPicker({
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <MicroLabel>color</MicroLabel>
-        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
-          <span className={value.mode === "rgb" ? "text-(--color-text)" : ""}>
-            rgb
-          </span>
-          {/* The button is the 24×36 hit box; the painted track inside
-           * stays slim so the toggle doesn't visually bloat. */}
-          <Switch
-            checked={value.mode === "rainbow"}
-            onChange={(on) => onChange(on ? lastRainbow : lastRgb)}
-            className={`relative inline-flex h-6 w-9 items-center ${FOCUS_RING}`}
-          >
-            <span className="sr-only">Rainbow mode</span>
-            <span
-              aria-hidden
-              className={[
-                "inline-flex h-5 w-9 items-center rounded-sm border transition",
-                value.mode === "rainbow"
-                  ? "border-(--color-accent) bg-(--color-accent)/15"
-                  : "border-(--color-border-strong) bg-(--color-surface-2)",
-              ].join(" ")}
-            >
-              <span
-                className={[
-                  "inline-block h-3.5 w-3.5 rounded-[1px] transition-transform",
-                  value.mode === "rainbow"
-                    ? "translate-x-[18px] bg-(--color-accent) shadow-[0_0_6px_var(--color-accent)]"
-                    : "translate-x-0.5 bg-(--color-text-dim)",
-                ].join(" ")}
-              />
-            </span>
-          </Switch>
-          <span
-            className={value.mode === "rainbow" ? "text-(--color-accent)" : ""}
-          >
-            rainbow
-          </span>
-        </div>
+        <SegmentedToggle
+          ariaLabel="Color style"
+          options={[
+            { id: "rgb", label: "Solid" },
+            { id: "rainbow", label: "Rainbow" },
+          ]}
+          value={value.mode}
+          onChange={(m) => onChange(m === "rainbow" ? lastRainbow : lastRgb)}
+        />
       </div>
 
       {value.mode === "rgb" ? (
@@ -109,7 +81,7 @@ export function ColorPicker({
         <div className="space-y-3">
           <div
             aria-hidden
-            className="h-3 w-full"
+            className="h-2 w-full rounded-full"
             style={{
               background:
                 "linear-gradient(90deg, var(--color-swatch-rose), var(--color-swatch-amber), var(--color-swatch-sun), var(--color-swatch-lime), var(--color-swatch-cyan), var(--color-swatch-azure), var(--color-swatch-violet), var(--color-swatch-rose))",
@@ -128,7 +100,7 @@ export function ColorPicker({
           />
           <CheckRow
             sigil={false}
-            label="per-letter phase"
+            label="Per-letter phase"
             checked={value.perLetter}
             onChange={(perLetter) => commit({ ...value, perLetter })}
           />

@@ -4,49 +4,59 @@
 
 @variant dark (&:where(.dark, .dark *));
 
-/* All design tokens go through @theme so Tailwind generates the
- * matching utilities (bg-bg, text-accent, animate-pulse-glow, …).
- * The aim is "instrumentation panel": warm-tinted black, LED-orange
- * accent used assertively, phosphor green for live status. */
+/* Pointer-aware variants. `coarse:` grows hit areas to the 44px touch
+ * floor on phones/tablets without bloating the desktop layout;
+ * `can-hover:` gates hover-reveal UI to devices that actually hover
+ * (an iPad at ≥640px used to hide queue actions behind `sm:`). */
+@custom-variant coarse (@media (pointer: coarse));
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine));
+
+/*
+ * ── Design language: "bench instrument" ─────────────────────────────
+ * The dash is a remote for a physical light. The page is the dark
+ * bench it sits on (warm graphite, a faint LED-pitch dot grid), the
+ * matrix preview is the hero object, and controls read like
+ * well-machined hardware: rounded, tactile, generous. One accent
+ * (LED orange) marks what's on / primary; phosphor green means live.
+ *
+ * Type: Doto (a dot-matrix face — the panel's own idiom) for display
+ * and numerals ≥16px only; Schibsted Grotesk for everything people read;
+ * JetBrains Mono for small technical labels and values.
+ */
 @theme {
+  --font-sans:
+    var(--font-body), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
   --font-mono:
-    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --font-pixel: "VT323", ui-monospace, monospace;
-  --font-sans: var(--font-mono);
+    var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: var(--font-doto), var(--font-jetbrains), ui-monospace, monospace;
+  --font-pixel: var(--font-display);
 
-  --color-bg: #08080a;
-  --color-surface: #0f0f12;
-  --color-surface-2: #16161b;
-  --color-surface-3: #1d1d24;
-  --color-hairline: #1f1f27;
-  --color-border: #26262f;
-  --color-border-strong: #3a3a47;
+  --color-bg: #0b0a09;
+  --color-surface: #13120f;
+  --color-surface-2: #1a1915;
+  --color-surface-3: #23211c;
+  --color-hairline: #25231e;
+  --color-border: #302d27;
+  --color-border-strong: #4a453c;
 
-  /* Text ramp. Three muted tiers below `--color-text`, each tuned to
-   * clear WCAG AA (≥4.5:1) against the dark surfaces they actually sit
-   * on (bg #08080a → surface-3 #1d1d24) — the faint tier was a serious
-   * contrast failure (~1.6:1) before. Still cool-tinted and quiet, just
-   * legible: faint ≈4.5–5.4:1, dim ≈6–7:1, muted ≈8–9.7:1, so the
-   * hierarchy stays visible. */
-  --color-text: #e6e6ea;
-  --color-text-muted: #b4b4bd;
-  --color-text-dim: #9a9aa3;
-  --color-text-faint: #84848d;
+  /* Text ramp, each tier ≥4.5:1 on every surface it sits on (bg →
+   * surface-3). Warm-tinted to match the bench. */
+  --color-text: #efebe4;
+  --color-text-muted: #c6c0b5;
+  --color-text-dim: #aaa398;
+  --color-text-faint: #918a7f;
 
-  /* Accent family, unified on oklch so the orange is one consistent
-   * hue across the flat fill, the brighter glow, and the soft fade.
-   * (Was split between an sRGB hex and an oklch glow.) */
   --color-accent: oklch(72.5% 0.17 52);
   --color-accent-glow: oklch(78% 0.16 50);
+  --color-accent-ink: #1c1006;
   --color-accent-fade: color-mix(in oklch, var(--color-accent) 18%, transparent);
 
   --color-phosphor: #5dffa9;
   --color-phosphor-fade: color-mix(in oklch, #5dffa9 18%, transparent);
-  --color-amber: #ffb84d;
-  --color-danger: #ff4d6d;
+  --color-amber: #ffbd59;
+  --color-danger: #ff5c70;
 
-  /* Swatch palette for the color-picker preset grid, ordered as a
-   * rainbow sweep. rose/sun deliberately reuse the danger/amber hues. */
   --color-swatch-rose: #ff4d6d;
   --color-swatch-amber: #ff8a2c;
   --color-swatch-sun: #ffe066;
@@ -56,15 +66,20 @@
   --color-swatch-violet: #a04dff;
   --color-swatch-white: #ffffff;
 
+  --radius-card: 16px;
+  --radius-control: 10px;
+
   --shadow-glow:
     0 0 20px -2px var(--color-accent-fade),
     0 0 60px -20px var(--color-accent-fade);
+  --shadow-lift:
+    0 1px 0 0 rgb(255 255 255 / 0.04) inset,
+    0 12px 32px -16px rgb(0 0 0 / 0.8);
 
-  /* Just the cursor blink — `animate-pulse` and `animate-ping` from
-   * Tailwind cover the other "live" / "REC" pulses we used to ship
-   * a custom keyframe for. */
   --animate-cursor: cursor 1.05s steps(2) infinite;
   --animate-tape: tape 2.4s linear infinite;
+  --animate-rise: rise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-spin-slow: spin 1.2s linear infinite;
 
   @keyframes cursor {
     0%,
@@ -77,7 +92,6 @@
     }
   }
 
-  /* Marching tape pattern for "transmitting" / on-air strips. */
   @keyframes tape {
     0% {
       background-position: 0 0;
@@ -86,32 +100,41 @@
       background-position: 16px 0;
     }
   }
+
+  /* Staggered entrance for cards/sections — paired with an inline
+   * animation-delay. Neutralized under reduced motion below. */
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 }
 
-/* Bitmap CRT face for the pixel-font readouts (`font-pixel` /
- * <PixelValue>) — numerals, glyph chips, and the header wordmark. */
-@font-face {
-  font-family: "VT323";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url(https://fonts.gstatic.com/s/vt323/v17/pxiKyp0ihIEF2isfFJU.woff2)
-    format("woff2");
+html {
+  /* Phones: no rubber-band reveal of a white page behind the bench. */
+  background-color: var(--color-bg);
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
 }
 
-/* Body canvas — warm-tinted black with a barely-there grid (32px
- * cells) and two soft radial pools (warm at the top, magenta-ish at
- * the bottom-right) so the surface has depth. */
+/* The bench: warm graphite with a faint LED-pitch dot grid and a soft
+ * orange spill at the top, as if the panel were lighting the desk. */
 body {
   background-color: var(--color-bg);
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.012) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.012) 1px, transparent 1px);
-  background-size: 32px 32px;
+  background-image: radial-gradient(
+    rgb(255 240 220 / 0.035) 1px,
+    transparent 1.2px
+  );
+  background-size: 18px 18px;
   color: var(--color-text);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "ss01" 1, "ss02" 1, "zero" 1;
+  overflow-x: clip;
 }
 
 body::before {
@@ -122,20 +145,20 @@ body::before {
   z-index: -1;
   background:
     radial-gradient(
-      ellipse 60% 35% at 50% 0%,
-      var(--color-accent-fade),
+      ellipse 70% 40% at 50% -5%,
+      color-mix(in oklch, var(--color-accent) 14%, transparent),
       transparent 70%
     ),
     radial-gradient(
-      ellipse 40% 30% at 90% 100%,
-      color-mix(in oklch, var(--color-danger) 12%, transparent),
+      ellipse 50% 40% at 100% 100%,
+      color-mix(in oklch, var(--color-accent) 6%, transparent),
       transparent 70%
     );
 }
 
 ::selection {
   background: var(--color-accent);
-  color: var(--color-bg);
+  color: var(--color-accent-ink);
 }
 
 * {
@@ -143,93 +166,174 @@ body::before {
   scrollbar-color: var(--color-border-strong) transparent;
 }
 
-/* Range-slider styling: pseudo-elements per browser are the one
- * thing that genuinely doesn't fit Tailwind utilities.
- *
- * The input box is 28px tall so the touch target clears the WCAG
- * floor — the 2px track + 14px thumb stay visually unchanged, the
- * extra height is invisible hit area (grabbing a 14px thumb on a
- * phone used to take several attempts). */
+/* ── Range slider ────────────────────────────────────────────────── */
+/* The input box is the hit area (36px; 44px on touch); the 4px track
+ * and the thumb sit centered inside it. */
 .fader {
   appearance: none;
   -webkit-appearance: none;
   background: transparent;
   cursor: pointer;
-  height: 28px;
+  height: 36px;
+  touch-action: pan-y;
+}
+
+.fader:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .fader::-webkit-slider-runnable-track {
-  height: 2px;
+  height: 4px;
   background: linear-gradient(
     to right,
     var(--color-accent) 0%,
     var(--color-accent) var(--fader-pos, 0%),
-    var(--color-border) var(--fader-pos, 0%),
-    var(--color-border) 100%
+    var(--color-border-strong) var(--fader-pos, 0%),
+    var(--color-border-strong) 100%
   );
-  border-radius: 2px;
+  border-radius: 999px;
 }
 
 .fader::-moz-range-track {
-  height: 2px;
-  background: var(--color-border);
-  border-radius: 2px;
+  height: 4px;
+  background: var(--color-border-strong);
+  border-radius: 999px;
 }
 
 .fader::-moz-range-progress {
-  height: 2px;
+  height: 4px;
   background: var(--color-accent);
-  border-radius: 2px;
+  border-radius: 999px;
 }
 
 .fader::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -6px;
-  background: var(--color-text);
-  border-radius: 2px;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  background: radial-gradient(circle at 50% 35%, #fff, #d9d3c9 70%);
+  border-radius: 999px;
   box-shadow:
-    0 0 0 2px var(--color-bg),
-    0 0 0 3px var(--color-accent);
+    0 0 0 3px var(--color-bg),
+    0 0 0 4px var(--color-accent),
+    0 4px 10px rgb(0 0 0 / 0.6);
+  transition: transform 120ms ease;
 }
 
 .fader::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  background: var(--color-text);
+  width: 20px;
+  height: 20px;
+  background: radial-gradient(circle at 50% 35%, #fff, #d9d3c9 70%);
   border: 0;
-  border-radius: 2px;
+  border-radius: 999px;
   box-shadow:
-    0 0 0 2px var(--color-bg),
-    0 0 0 3px var(--color-accent);
+    0 0 0 3px var(--color-bg),
+    0 0 0 4px var(--color-accent),
+    0 4px 10px rgb(0 0 0 / 0.6);
 }
 
-/* Diagonal "transmitting" tape — used on the composer during submit.
- * Two-stop hairline pattern that marches when paired with `animate-tape`.
- * No Tailwind equivalent exists, so this stays as a utility. */
+.fader:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.fader:focus-visible {
+  outline: none;
+}
+.fader:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--color-bg),
+    0 0 0 5px var(--color-accent),
+    0 0 0 8px var(--color-accent-fade);
+}
+.fader:focus-visible::-moz-range-thumb {
+  box-shadow:
+    0 0 0 3px var(--color-bg),
+    0 0 0 5px var(--color-accent),
+    0 0 0 8px var(--color-accent-fade);
+}
+
+@media (pointer: coarse) {
+  .fader {
+    height: 44px;
+  }
+  .fader::-webkit-slider-thumb {
+    width: 26px;
+    height: 26px;
+    margin-top: -11px;
+  }
+  .fader::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+  }
+}
+
 @utility tape-stripes {
   background-image: repeating-linear-gradient(
     -45deg,
     transparent 0,
     transparent 6px,
-    color-mix(in oklch, var(--color-accent) 18%, transparent) 6px,
-    color-mix(in oklch, var(--color-accent) 18%, transparent) 8px
+    color-mix(in oklch, var(--color-accent) 14%, transparent) 6px,
+    color-mix(in oklch, var(--color-accent) 14%, transparent) 8px
   );
   background-size: 16px 16px;
 }
 
-/* Recessed panel: top highlight + bottom shadow inset, pretending to
- * sit in a frame. Used on the simulator chrome and section plates. */
 @utility bezel-recessed {
   box-shadow:
     inset 0 1px 0 0 rgb(255 255 255 / 0.04),
     inset 0 -1px 0 0 rgb(0 0 0 / 0.6);
 }
 
-/* Buttons: native default is `cursor: default`, and Tailwind v4
- * preflight no longer overrides it. Clicky things should look clicky. */
+/* Machined surface for cards/plates: hairline highlight on top,
+ * soft drop below. */
+@utility plate {
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklch, var(--color-surface-2) 92%, white 2%),
+    var(--color-surface)
+  );
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
+}
+
+/* LED-dot overlay for pixelated thumbnails: masks each 1/64 cell into
+ * a rounded dot so a 64×64 <img> reads as a matrix, not a JPEG. */
+@utility led-dots {
+  -webkit-mask-image: radial-gradient(circle, #000 58%, transparent 66%);
+  mask-image: radial-gradient(circle, #000 58%, transparent 66%);
+  -webkit-mask-size: calc(100% / 64) calc(100% / 64);
+  mask-size: calc(100% / 64) calc(100% / 64);
+  image-rendering: pixelated;
+}
+
+/* Scroll strips that fade at their edges (panel pills on phones). */
+@utility fade-x {
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 12px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 button:not(:disabled),
 [role="button"]:not(:disabled),
 [role="tab"]:not(:disabled) {
@@ -241,12 +345,14 @@ button:disabled,
   cursor: not-allowed;
 }
 
-/* Motion-sensitive users: neutralize every moving piece of the
- * instrument chrome. Covers our custom keyframes (cursor blink,
- * marching tape) and the Tailwind utilities we lean on (pulse / ping
- * for the live lamps, plus any transition). The status indicators
- * still read fine static — color + glyph + label carry the state, not
- * the animation. */
+/* Safe-area helpers (viewport-fit=cover in layout.tsx). */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -258,9 +364,6 @@ button:disabled,
     scroll-behavior: auto !important;
   }
 
-  /* The "ping" ring expands to a faint halo; with the animation frozen
-   * at frame 0 it would sit as an opaque dot over the lamp. Drop it
-   * entirely so the solid lamp underneath stays clean. */
   .animate-ping {
     display: none !important;
   }

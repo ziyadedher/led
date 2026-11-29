@@ -344,7 +344,7 @@ export function GifComposer({
 
       {upload && editing ? (
         <>
-          <div className="border-t border-dashed border-(--color-hairline)" />
+          <div className="border-t border-(--color-hairline)" />
           <CropEditor
             key={upload.id}
             source={upload.source}
@@ -361,7 +361,7 @@ export function GifComposer({
 
       {hasFrames && !editing ? (
         <>
-          <div className="border-t border-dashed border-(--color-hairline)" />
+          <div className="border-t border-(--color-hairline)" />
 
           <Fader
             label="speed"
@@ -377,9 +377,9 @@ export function GifComposer({
             ariaLabel="GIF speed"
           />
 
-          <div className="border-t border-dashed border-(--color-hairline)" />
+          <div className="border-t border-(--color-hairline)" />
 
-          <div className="grid grid-cols-2 gap-px border border-(--color-border) bg-(--color-border) sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-control) border border-(--color-border) bg-(--color-border) sm:grid-cols-4">
             <Stat label="frames" value={pad(config.frames.length, 2)} />
             <Stat
               label="loop"
@@ -423,7 +423,7 @@ function Stat({
         : "text-(--color-text)";
   return (
     <div className="flex flex-col gap-0.5 bg-(--color-surface)/50 px-3 py-2">
-      <span className="font-mono text-[9px] uppercase tracking-[0.3em] text-(--color-text-dim)">
+      <span className="text-[12.5px] text-(--color-text-dim)">
         {label}
       </span>
       <PixelValue size="md" className={valueClass}>

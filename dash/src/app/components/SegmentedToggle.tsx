@@ -11,13 +11,8 @@ export type SegmentOption<T extends string> = {
 
 /**
  * Shared "pick one of N" control — a `role="radiogroup"` of pill
- * segments with the dark-instrument aesthetic. Replaces the divergent
- * hand-rolled toggle idioms across the editors (clock H12/H24, seconds
- * on/off, meridiem, …).
- *
- * Keyboard model: roving tabindex (only the active segment is in the
- * tab order); Left/Up and Right/Down move + select the neighbour,
- * Home/End jump to the ends. Visible focus ring on each segment.
+ * segments. Roving tabindex; arrows move + select, Home/End jump.
+ * Wraps onto multiple lines instead of overflowing on narrow phones.
  */
 export function SegmentedToggle<T extends string>({
   options,
@@ -75,7 +70,7 @@ export function SegmentedToggle<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className="flex items-center gap-px border border-(--color-border)"
+      className="flex max-w-full flex-wrap items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
     >
       {options.map((o, i) => {
         const active = o.id === value;
@@ -93,11 +88,11 @@ export function SegmentedToggle<T extends string>({
             title={o.blurb}
             onClick={() => onChange(o.id)}
             className={[
-              "px-3 py-1 font-mono text-[10px] uppercase tracking-[0.3em] transition-colors",
-              "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-(--color-accent) focus-visible:ring-inset",
+              "min-h-8 rounded-[7px] px-3 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
+              "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--color-accent)",
               active
-                ? "bg-(--color-accent) text-(--color-bg)"
-                : "text-(--color-text-muted) hover:bg-(--color-surface-2) hover:text-(--color-text)",
+                ? "bg-(--color-accent) text-(--color-accent-ink) shadow-[0_0_14px_-4px_var(--color-accent)]"
+                : "text-(--color-text-muted) hover:bg-(--color-surface-3) hover:text-(--color-text)",
             ].join(" ")}
           >
             {o.label}

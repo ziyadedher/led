@@ -72,7 +72,7 @@ export function PongComposer({ panelId, config }: { panelId: string; config: Pon
 
       <SolidColorPicker value={draft.color} onChange={(color) => update({ ...draft, color })} />
 
-      <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-text-faint)">
+      <p className="text-[12.5px] text-(--color-text-faint)">
         the score is the time · the right side misses on the minute
       </p>
     </ComposerShell>

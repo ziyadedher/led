@@ -321,7 +321,7 @@ export function CropEditor({
               className="pointer-events-none block h-full w-full"
             />
           </div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-(--color-text-faint)">
+          <p className="text-[12.5px] text-(--color-text-faint)">
             drag to pan · pinch / scroll to zoom
           </p>
         </div>
@@ -381,7 +381,7 @@ export function CropEditor({
           aria-busy={busy}
           className={[
             "border border-(--color-accent)/60 bg-(--color-accent)/10 px-4 py-2",
-            "font-mono text-xs uppercase tracking-[0.3em] text-(--color-accent)",
+            "font-mono text-xs text-(--color-accent)",
             "transition hover:bg-(--color-accent)/20 disabled:cursor-not-allowed disabled:opacity-50",
             FOCUS_RING,
           ].join(" ")}
@@ -407,7 +407,7 @@ export function AdjustCropButton({
   return (
     <div className="flex items-center gap-3">
       <ChipButton onClick={onClick}>adjust crop</ChipButton>
-      <span className="min-w-0 truncate font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-text-faint)">
+      <span className="min-w-0 truncate text-[12.5px] text-(--color-text-faint)">
         {name}
       </span>
     </div>
@@ -429,7 +429,7 @@ function ChipButton({
       onClick={onClick}
       disabled={disabled}
       className={[
-        "border border-(--color-border) px-3 py-2 font-mono text-[10px] uppercase tracking-[0.25em] text-(--color-text-muted)",
+        "border border-(--color-border) px-3 py-2 text-[12.5px] text-(--color-text-muted)",
         "transition-colors hover:border-(--color-border-strong) hover:text-(--color-text) disabled:cursor-not-allowed disabled:opacity-50",
         FOCUS_RING,
       ].join(" ")}

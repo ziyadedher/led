@@ -99,7 +99,7 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
                 type="button"
                 onClick={() => update({ ...draft, feed: r.feed, kill: r.kill })}
                 className={[
-                  "border px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-[0.25em] transition-colors",
+                  "border px-2.5 py-1.5 text-[12.5px] transition-colors",
                   FOCUS_RING,
                   active
                     ? "border-(--color-accent) bg-(--color-accent)/15 text-(--color-accent)"
@@ -120,7 +120,7 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
         onChange={(drift) => update({ ...draft, drift })}
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Integration rate */}
       <Fader
@@ -135,7 +135,7 @@ export function RdComposer({ panelId, config }: { panelId: string; config: RdSce
         ariaLabel="Sim speed"
       />
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       {/* Pattern color */}
       <SolidColorPicker

@@ -12,6 +12,7 @@ import { FOCUS_RING } from "@/app/components/ui";
 import { useRovingRadio } from "@/app/components/useRovingRadio";
 import { panels } from "@/utils/actions";
 import { LED_ORANGE, parseRgb, type Rgb } from "@/utils/color";
+import { runWrite } from "@/utils/toast";
 
 const PANEL_W = 64;
 const PANEL_H = 64;
@@ -117,10 +118,14 @@ export function PaintComposer({
     };
     // Store the exact bytes we're shipping for the echo guard.
     lastPushedRef.current = new Uint8ClampedArray(next);
-    void panels.setMode.call(
-      panelId,
-      "paint",
-      cfg as unknown as Record<string, unknown>,
+    void runWrite(
+      () =>
+        panels.setMode.call(
+          panelId,
+          "paint",
+          cfg as unknown as Record<string, unknown>,
+        ),
+      "Couldn't save your drawing to the panel. It's still here; try again.",
     );
   };
 
@@ -289,7 +294,7 @@ export function PaintComposer({
         </div>
       </div>
 
-      <div className="border-t border-dashed border-(--color-hairline)" />
+      <div className="border-t border-(--color-hairline)" />
 
       <SolidColorPicker value={color} onChange={changeColor} />
     </ComposerShell>
@@ -540,7 +545,7 @@ function PaintCanvas({
       aria-label="Paint canvas — arrow keys move the cursor, Enter or Space paints"
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className={`relative mx-auto aspect-square w-full max-w-[384px] border border-(--color-border) bg-(--color-bg) ${FOCUS_RING}`}
+      className={`relative mx-auto aspect-square w-full max-w-[440px] overflow-hidden rounded-[12px] border border-(--color-border) bg-(--color-bg) ${FOCUS_RING}`}
     >
       <canvas
         ref={canvasRef}
@@ -591,7 +596,7 @@ function ToolGroup({
       role="radiogroup"
       aria-label="Tool"
       onKeyDown={radio.onKeyDown}
-      className="flex items-center gap-px border border-(--color-border)"
+      className="flex flex-wrap items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
     >
       {tools.map((t, i) => {
         const active = t.id === tool;
@@ -602,7 +607,7 @@ function ToolGroup({
             title={t.label}
             aria-label={t.label}
             className={[
-              "flex h-7 items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-[0.25em] transition-colors",
+              "flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
               `${FOCUS_RING} focus-visible:ring-inset`,
               active
                 ? "bg-(--color-accent)/15 text-(--color-accent)"
@@ -643,7 +648,7 @@ function SmallButton({
       onKeyDown={onKeyDown}
       disabled={disabled}
       className={[
-        "border px-2 py-1 font-mono text-[10px] uppercase tracking-[0.25em] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        "min-h-9 rounded-(--radius-control) border px-3 text-[13px] font-medium transition-colors first-letter:uppercase disabled:cursor-not-allowed disabled:opacity-40 coarse:min-h-10",
         FOCUS_RING,
         variant === "danger"
           ? armed
