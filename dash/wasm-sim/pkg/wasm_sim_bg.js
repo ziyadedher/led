@@ -22,6 +22,18 @@ export class Renderer {
         return this;
     }
     /**
+     * Replace the doodle layer: 64×64×3 RGB bytes (black =
+     * transparent) at `alpha` 0–255. An empty slice or zero alpha
+     * hides it.
+     * @param {Uint8Array} rgb
+     * @param {number} alpha
+     */
+    setDoodle(rgb, alpha) {
+        const ptr0 = passArray8ToWasm0(rgb, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.renderer_setDoodle(this.__wbg_ptr, ptr0, len0, alpha);
+    }
+    /**
      * Patch the injected local wall-clock time of the active scene
      * without a JSON round-trip. The time-of-day scenes (tetris,
      * aquarium, city) read `now` — tetris animates its drop sequence
@@ -70,6 +82,23 @@ export class Renderer {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * Start a reaction overlay (`display_core::overlay::OverlayEvent`
+     * JSON — the same payload broadcast to the panel). Replaces any
+     * overlay already playing. Returns its length in milliseconds so
+     * the caller knows how long to keep the render loop running.
+     * @param {string} json
+     * @returns {number}
+     */
+    triggerOverlay(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.renderer_triggerOverlay(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0];
     }
 }
 if (Symbol.dispose) Renderer.prototype[Symbol.dispose] = Renderer.prototype.free;
@@ -143,6 +172,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

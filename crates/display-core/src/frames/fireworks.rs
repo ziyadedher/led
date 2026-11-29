@@ -90,7 +90,7 @@ impl Default for FireworksScene {
  * pure integer recurrences at compile time.
  */
 
-const MAX_AGE: usize = 200;
+pub(crate) const MAX_AGE: usize = 200;
 
 const fn drag_luts(k_q16: u32) -> ([u32; MAX_AGE + 1], [u32; MAX_AGE + 1]) {
     let mut d = [0u32; MAX_AGE + 1];
@@ -107,7 +107,7 @@ const fn drag_luts(k_q16: u32) -> ([u32; MAX_AGE + 1], [u32; MAX_AGE + 1]) {
 }
 
 /// Standard shells (k ≈ 0.955).
-const LUT_STD: ([u32; MAX_AGE + 1], [u32; MAX_AGE + 1]) = drag_luts(62_587);
+pub(crate) const LUT_STD: ([u32; MAX_AGE + 1], [u32; MAX_AGE + 1]) = drag_luts(62_587);
 /// Willow / palm: lighter drag so stars travel and hang (k ≈ 0.972).
 const LUT_SOFT: ([u32; MAX_AGE + 1], [u32; MAX_AGE + 1]) = drag_luts(63_701);
 

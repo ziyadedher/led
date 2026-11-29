@@ -20,6 +20,7 @@ use embedded_graphics::{
 use serde::{Deserialize, Serialize};
 
 pub mod frames;
+pub mod overlay;
 pub mod sims;
 
 pub use frames::{
@@ -57,6 +58,14 @@ pub struct PanelState {
     /// so it defaults to full rather than black.
     #[serde(default = "full_brightness")]
     pub brightness: f32,
+    /// Reaction animation playing over the scene (see [`overlay`]).
+    /// Ephemeral, injected per frame by the driver / WASM preview from
+    /// Realtime Broadcast events — never persisted, so not on the wire.
+    #[serde(skip)]
+    pub overlay: Option<overlay::ActiveOverlay>,
+    /// Live finger-drawn doodle layer, same story as `overlay`.
+    #[serde(skip)]
+    pub doodle: Option<overlay::DoodleLayer>,
 }
 
 fn full_brightness() -> f32 {
@@ -70,6 +79,8 @@ impl Default for PanelState {
             is_off: false,
             flash: FlashState::default(),
             brightness: 1.0,
+            overlay: None,
+            doodle: None,
         }
     }
 }
@@ -164,16 +175,39 @@ where
         return Ok(());
     }
 
-    let brightness = frame.panel.brightness.clamp(0.0, 1.0);
-    if brightness >= 0.999 {
-        dispatch(frame, step, sims, canvas)
+    let brightness = finite_unit(frame.panel.brightness);
+    // A visible doodle dims the scene underneath so the drawing reads.
+    let scene_scale = brightness * overlay::backdrop_scale(frame.panel.doodle.as_ref());
+    if scene_scale >= 0.999 {
+        dispatch(frame, step, sims, canvas)?;
     } else {
         // Render through a wrapper that scales every drawn pixel.
         // embedded-graphics' fill_*/clear default impls all route
         // through draw_iter, so this catches every mode + the flash
         // overlay without each renderer knowing about brightness.
-        let mut dimmed = BrightnessTarget::new(canvas, brightness);
-        dispatch(frame, step, sims, &mut dimmed)
+        let mut dimmed = BrightnessTarget::new(canvas, scene_scale);
+        dispatch(frame, step, sims, &mut dimmed)?;
+    }
+
+    // Live layers go on top at the panel's own brightness.
+    let (ov, doodle) = (frame.panel.overlay.as_ref(), frame.panel.doodle.as_ref());
+    if ov.is_some() || doodle.is_some() {
+        if brightness >= 0.999 {
+            overlay::draw(ov, doodle, canvas)?;
+        } else {
+            overlay::draw(ov, doodle, &mut BrightnessTarget::new(canvas, brightness))?;
+        }
+    }
+    Ok(())
+}
+
+/// Brightness clamped to [0, 1]; NaN (a corrupt persisted value)
+/// renders at full rather than black.
+fn finite_unit(v: f32) -> f32 {
+    if v.is_nan() {
+        1.0
+    } else {
+        v.clamp(0.0, 1.0)
     }
 }
 

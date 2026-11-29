@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::path::Path;
 
+use crate::live::{LiveEvent, LiveLayers};
 use crate::sink::{MatrixSink, PixelBuffer};
 use crate::state::State;
 use crate::telemetry::Metrics;
@@ -170,6 +171,9 @@ struct FrameKey {
     unix_second: u64,
     /// Bumped whenever the wifi-setup marker changes.
     setup_generation: u64,
+    /// Reaction age / doodle revision / doodle alpha (see
+    /// [`crate::live::LiveFrame::key`]); constant while idle.
+    live: (u32, u64, u8),
 }
 
 /// While off, the panel shows black and nothing animates, so there's
@@ -187,6 +191,7 @@ pub fn drive(
     mut sink: Box<dyn MatrixSink>,
     state: &RwLock<State>,
     metrics: &Metrics,
+    live_rx: &std::sync::mpsc::Receiver<LiveEvent>,
 ) -> anyhow::Result<()> {
     tracing::info!("Initializing display...");
     let (width, height) = sink.dimensions();
@@ -201,6 +206,7 @@ pub fn drive(
     // the panel shows black until sync delivers a different state.
     let mut quarantined: Option<u64> = None;
     let mut last_fps_report = Instant::now();
+    let mut live = LiveLayers::default();
     loop {
         let frame_started = Instant::now();
         setup.refresh();
@@ -209,11 +215,14 @@ pub fn drive(
         // the prepared-config Arc covers the heavy parse path.
         let built = {
             let snapshot = state.read();
+            let layers = live.poll(live_rx, snapshot.panel.is_off, frame_started);
             let panel_state = PanelState {
                 is_paused: snapshot.panel.is_paused,
                 is_off: snapshot.panel.is_off,
                 flash: snapshot.panel.flash.clone(),
                 brightness: snapshot.panel.brightness,
+                overlay: layers.overlay,
+                doodle: layers.doodle,
             };
             let step = clock.tick(panel_state.is_paused || panel_state.is_off);
             let key = FrameKey {
@@ -223,6 +232,7 @@ pub fn drive(
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs()),
                 setup_generation: setup.generation,
+                live: layers.key,
             };
             if last_key == Some(key) {
                 None
@@ -996,7 +1006,8 @@ mod tests {
             presents: log.clone(),
             limit: presents,
         };
-        let result = drive(Box::new(sink), &RwLock::new(state), &Metrics::detached());
+        let (_tx, rx) = crate::live::channel();
+        let result = drive(Box::new(sink), &RwLock::new(state), &Metrics::detached(), &rx);
         assert!(result.is_err(), "loop only ends via the sink error");
         let log = log.lock().unwrap();
         log.clone()

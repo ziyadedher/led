@@ -10,6 +10,12 @@ export class Renderer {
      */
     constructor(width: number, height: number);
     /**
+     * Replace the doodle layer: 64×64×3 RGB bytes (black =
+     * transparent) at `alpha` 0–255. An empty slice or zero alpha
+     * hides it.
+     */
+    setDoodle(rgb: Uint8Array, alpha: number): void;
+    /**
      * Patch the injected local wall-clock time of the active scene
      * without a JSON round-trip. The time-of-day scenes (tetris,
      * aquarium, city) read `now` — tetris animates its drop sequence
@@ -35,6 +41,13 @@ export class Renderer {
      * copies the bytes once on return — 16KiB at rAF is negligible.
      */
     tick(now_ms: number): Uint8Array;
+    /**
+     * Start a reaction overlay (`display_core::overlay::OverlayEvent`
+     * JSON — the same payload broadcast to the panel). Replaces any
+     * overlay already playing. Returns its length in milliseconds so
+     * the caller knows how long to keep the render loop running.
+     */
+    triggerOverlay(json: string): number;
 }
 
 export function init(): void;

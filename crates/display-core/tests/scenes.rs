@@ -1059,3 +1059,105 @@ fn dash_default_configs_round_trip_to_rust_defaults() {
         assert_eq!(got, rust_default, "{tag}: dash default differs from Rust default");
     }
 }
+
+/* ─── live overlays (reactions + doodle) ─────────────────────────── */
+
+use display_core::overlay::{
+    ActiveOverlay, DoodleCanvas, DoodleStroke, OverlayEvent, OverlayKind,
+};
+
+const OVERLAY_KINDS: [OverlayKind; 8] = [
+    OverlayKind::Hearts,
+    OverlayKind::Confetti,
+    OverlayKind::Fireworks,
+    OverlayKind::Sparkle,
+    OverlayKind::Smile,
+    OverlayKind::Ping,
+    OverlayKind::Ripple,
+    OverlayKind::Toast,
+];
+
+fn overlay_event(kind: OverlayKind, text: Option<&str>) -> OverlayEvent {
+    OverlayEvent { kind, color: None, text: text.map(str::to_owned), seed: 42, x: None, y: None }
+}
+
+fn render_overlay(panel: PanelState) -> MockCanvas {
+    let scene = Scene { mode: Mode::Text(display_core::text::TextScene::default()), panel };
+    let mut c = MockCanvas::new(W, H);
+    render(&scene, 0, &mut c).unwrap();
+    c
+}
+
+#[test]
+fn every_overlay_kind_draws_over_the_scene_then_gets_out_of_the_way() {
+    for kind in OVERLAY_KINDS {
+        let event = overlay_event(kind, if kind == OverlayKind::Toast { Some("hello") } else { None });
+        let dur = event.duration_steps();
+        let mut peak = 0;
+        for age in (0..dur).step_by(9) {
+            let panel = PanelState {
+                overlay: Some(ActiveOverlay { event: event.clone(), age }),
+                ..PanelState::default()
+            };
+            peak = peak.max(render_overlay(panel).lit_count());
+        }
+        assert!(peak > 20, "{kind:?} never lit more than {peak} px");
+        // Past its duration: nothing but the (empty) scene.
+        let done = PanelState {
+            overlay: Some(ActiveOverlay { event, age: dur }),
+            ..PanelState::default()
+        };
+        assert_eq!(render_overlay(done).lit_count(), 0, "{kind:?} lingers");
+    }
+}
+
+#[test]
+fn overlays_play_on_paused_panels_but_not_on_off_ones() {
+    let ov = Some(ActiveOverlay { event: overlay_event(OverlayKind::Ping, None), age: 60 });
+    let paused = PanelState { is_paused: true, overlay: ov.clone(), ..PanelState::default() };
+    assert!(render_overlay(paused).lit_count() > 100);
+    let off = PanelState { is_off: true, overlay: ov, ..PanelState::default() };
+    assert_eq!(render_overlay(off).lit_count(), 0);
+}
+
+#[test]
+fn overlay_respects_panel_brightness() {
+    let ov = Some(ActiveOverlay { event: overlay_event(OverlayKind::Ping, None), age: 55 });
+    let full = render_overlay(PanelState { overlay: ov.clone(), ..PanelState::default() });
+    let half = render_overlay(PanelState { overlay: ov, brightness: 0.5, ..PanelState::default() });
+    let (a, b) = (channel_sum(&full), channel_sum(&half));
+    assert!(b * 10 < a * 6 && b * 10 > a * 4, "full {a} vs half {b}");
+}
+
+#[test]
+fn doodle_layer_draws_and_dims_the_scene_beneath() {
+    let mut canvas = DoodleCanvas::default();
+    canvas.apply(&DoodleStroke {
+        seq: 1,
+        c: Some([0, 255, 0]),
+        w: 2,
+        p: vec![5, 5, 50, 50],
+        ..DoodleStroke::default()
+    });
+    let plasma = Mode::Plasma(display_core::plasma::PlasmaScene::default());
+    let mut plain = MockCanvas::new(W, H);
+    render(&Scene { mode: plasma.clone(), panel: PanelState::default() }, 7, &mut plain).unwrap();
+    let mut drawn = MockCanvas::new(W, H);
+    let panel = PanelState { doodle: Some(canvas.layer(255)), ..PanelState::default() };
+    render(&Scene { mode: plasma, panel }, 7, &mut drawn).unwrap();
+    assert_eq!(drawn.at(20, 20), Rgb888::new(0, 255, 0), "ink is drawn at full strength");
+    // Off the stroke, the scene shows through at ~30%.
+    let (p, d) = (plain.at(60, 2), drawn.at(60, 2));
+    let sum = |c: Rgb888| u32::from(c.r()) + u32::from(c.g()) + u32::from(c.b());
+    assert!(sum(d) * 2 < sum(p).max(1) || sum(p) == 0, "scene not dimmed: {p:?} vs {d:?}");
+    // A fully faded doodle leaves the scene untouched.
+    let mut faded = MockCanvas::new(W, H);
+    let panel = PanelState { doodle: Some(canvas.layer(0)), ..PanelState::default() };
+    render(
+        &Scene { mode: Mode::Plasma(display_core::plasma::PlasmaScene::default()), panel },
+        7,
+        &mut faded,
+    )
+    .unwrap();
+    assert_eq!(faded.pixels, plain.pixels);
+}

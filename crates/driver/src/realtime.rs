@@ -19,7 +19,11 @@ use std::time::Duration;
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use std::sync::mpsc::SyncSender;
+
 use tokio::sync::{mpsc, watch};
+
+use crate::live::{self, LiveEvent};
 use tokio::time::{interval, sleep, timeout, Instant};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -38,18 +42,29 @@ const LIVENESS_TIMEOUT: Duration = Duration::from_secs(2 * 30 + 5);
 /// what we hold; `held_last_updated` is the `panels.last_updated` of
 /// the state sync currently holds. Returns only on unrecoverable
 /// errors — transient disconnects retry.
+///
+/// The same channel also carries Broadcast `overlay` / `doodle`
+/// events (reactions and live drawing from the dash or MCP); those go
+/// straight to the render loop on `live_tx` and never touch Postgres.
 pub async fn run(
     supabase_url: String,
     anon_key: String,
     panel_id: String,
     nudge_tx: mpsc::Sender<()>,
     held_last_updated: watch::Receiver<String>,
+    live_tx: SyncSender<LiveEvent>,
 ) -> anyhow::Result<()> {
     let ws_url = build_ws_url(&supabase_url, &anon_key)?;
+    let ctx = Listener {
+        anon_key: &anon_key,
+        panel_id: &panel_id,
+        nudge_tx: &nudge_tx,
+        held_last_updated: &held_last_updated,
+        live_tx: &live_tx,
+    };
 
     loop {
-        match connect_and_listen(&ws_url, &anon_key, &panel_id, &nudge_tx, &held_last_updated)
-            .await
+        match connect_and_listen(&ws_url, &ctx).await
         {
             Ok(()) => tracing::warn!("Realtime WebSocket closed cleanly, reconnecting"),
             Err(err) => tracing::warn!(error = ?err, "Realtime WebSocket failed, retrying"),
@@ -70,13 +85,16 @@ fn build_ws_url(supabase_url: &str, anon_key: &str) -> anyhow::Result<String> {
     ))
 }
 
-async fn connect_and_listen(
-    ws_url: &str,
-    anon_key: &str,
-    panel_id: &str,
-    nudge_tx: &mpsc::Sender<()>,
-    held_last_updated: &watch::Receiver<String>,
-) -> anyhow::Result<()> {
+struct Listener<'a> {
+    anon_key: &'a str,
+    panel_id: &'a str,
+    nudge_tx: &'a mpsc::Sender<()>,
+    held_last_updated: &'a watch::Receiver<String>,
+    live_tx: &'a SyncSender<LiveEvent>,
+}
+
+async fn connect_and_listen(ws_url: &str, ctx: &Listener<'_>) -> anyhow::Result<()> {
+    let Listener { anon_key, panel_id, nudge_tx, held_last_updated, live_tx } = *ctx;
     tracing::info!("Connecting to Supabase Realtime...");
     let (mut ws, _resp) = timeout(CONNECT_TIMEOUT, connect_async(ws_url))
         .await
@@ -90,6 +108,9 @@ async fn connect_and_listen(
         "event": "phx_join",
         "payload": {
             "config": {
+                // Receive reactions/doodles other clients broadcast on
+                // this topic (we never send, so `self` is moot).
+                "broadcast": { "self": false, "ack": false },
                 "postgres_changes": [
                     { "event": "*", "schema": "public", "table": "panels",
                       "filter": format!("id=eq.{panel_id}") },
@@ -142,11 +163,13 @@ async fn connect_and_listen(
                 let msg = msg.context("ws recv")?;
                 last_rx = Instant::now();
                 match msg {
-                    Message::Text(text) => {
-                        if should_nudge(&text, &held_last_updated.borrow()) {
+                    Message::Text(text) => match classify(&text, &held_last_updated.borrow()) {
+                        Frame::Nudge => {
                             let _ = nudge_tx.try_send(());
                         }
-                    }
+                        Frame::Live(event) => live::forward(live_tx, event),
+                        Frame::Ignore => {}
+                    },
                     Message::Ping(payload) => {
                         ws.send(Message::Pong(payload)).await.ok();
                     }
@@ -158,19 +181,45 @@ async fn connect_and_listen(
     }
 }
 
-/// Whether a Realtime frame should trigger a sync pull.
-fn should_nudge(text: &str, held_last_updated: &str) -> bool {
+/// What to do with one Realtime frame.
+#[derive(Debug, PartialEq, Eq)]
+enum Frame {
+    /// Something sync would fetch may have changed: pull.
+    Nudge,
+    /// A reaction / doodle stroke for the render loop.
+    Live(LiveEvent),
+    Ignore,
+}
+
+fn classify(text: &str, held_last_updated: &str) -> Frame {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         tracing::trace!(raw = %text, "Realtime: non-JSON frame ignored");
-        return false;
+        return Frame::Ignore;
     };
+    if value.get("event").and_then(Value::as_str) == Some("broadcast") {
+        return live::parse_broadcast(&value).map_or(Frame::Ignore, Frame::Live);
+    }
+    if should_nudge_value(&value, held_last_updated) {
+        Frame::Nudge
+    } else {
+        Frame::Ignore
+    }
+}
+
+/// Whether a Realtime frame should trigger a sync pull.
+#[cfg(test)]
+fn should_nudge(text: &str, held_last_updated: &str) -> bool {
+    classify(text, held_last_updated) == Frame::Nudge
+}
+
+fn should_nudge_value(value: &Value, held_last_updated: &str) -> bool {
     match value.get("event").and_then(Value::as_str) {
         Some("postgres_changes") => {
             // Skip the self-loop: our own last_seen heartbeat updates
             // round-trip through Realtime as panel UPDATEs — every
             // nudge for those would re-probe an unchanged row.
-            !(is_last_seen_only_panel_update(&value)
-                || is_panel_update_at(&value, held_last_updated))
+            !(is_last_seen_only_panel_update(value)
+                || is_panel_update_at(value, held_last_updated))
         }
         Some("phx_error" | "phx_close") => {
             tracing::warn!(frame = %value, "Realtime control frame indicates trouble");
@@ -311,6 +360,19 @@ mod tests {
         })
         .to_string();
         assert!(should_nudge(&frame, HELD));
+    }
+
+    #[test]
+    fn broadcasts_go_to_the_render_loop_not_sync() {
+        let frame = json!({
+            "topic": "realtime:driver:p1",
+            "event": "broadcast",
+            "payload": { "type": "broadcast", "event": "overlay",
+                         "payload": { "kind": "confetti" } }
+        })
+        .to_string();
+        assert!(matches!(classify(&frame, HELD), Frame::Live(LiveEvent::Overlay(_))));
+        assert!(!should_nudge(&frame, HELD), "a reaction must never trigger a row pull");
     }
 
     #[test]

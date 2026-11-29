@@ -11,6 +11,7 @@ use tokio::task::JoinSet;
 use led_driver::{
     config,
     display::drive,
+    live,
     sink::{MatrixSink, TerminalMatrixSink},
     state::{self, State},
     telemetry,
@@ -87,13 +88,15 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Spawning tasks...");
     let mut tasks = JoinSet::new();
+    // Reactions / doodles: realtime task → render thread.
+    let (live_tx, live_rx) = live::channel();
     // The render loop is blocking and never yields: give it its own OS
     // thread rather than an async worker (the Zero W's single core gets
     // a single worker, which it would otherwise monopolize).
     {
         let state = state.clone();
         let metrics = metrics.clone();
-        tasks.spawn_blocking(move || drive(sink, &state, &metrics));
+        tasks.spawn_blocking(move || drive(sink, &state, &metrics, &live_rx));
     }
     tasks.spawn(async move {
         state::sync(
@@ -102,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
             config.supabase_anon_key,
             state,
             metrics,
+            live_tx,
         )
         .await
     });

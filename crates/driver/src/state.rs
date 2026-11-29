@@ -474,6 +474,7 @@ pub async fn sync(
     supabase_anon_key: String,
     state: Arc<RwLock<State>>,
     metrics: Arc<Metrics>,
+    live_tx: std::sync::mpsc::SyncSender<crate::live::LiveEvent>,
 ) -> anyhow::Result<()> {
     tracing::info!("Initializing state sync...");
     let postgrest_url = format!("{}/rest/v1", supabase_url.trim_end_matches('/'));
@@ -509,7 +510,7 @@ pub async fn sync(
         let panel_id = panel_id.clone();
         let tx = nudge_tx.clone();
         tokio::spawn(async move {
-            if let Err(err) = crate::realtime::run(url, key, panel_id, tx, held_rx).await {
+            if let Err(err) = crate::realtime::run(url, key, panel_id, tx, held_rx, live_tx).await {
                 tracing::error!(error = %err, "realtime subscriber exited (unrecoverable)");
             }
         });
