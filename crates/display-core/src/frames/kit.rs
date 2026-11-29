@@ -1,0 +1,292 @@
+//! Shared plumbing for the third scene wave (tetris, fireworks,
+//! aquarium, maze, city, sort): NaN-safe clamps, integer hashing, a
+//! Q10 sine LUT, a fixed 64×64 additive framebuffer, and the
+//! caller-injected local wall-clock sample.
+//!
+//! Older scenes each carry private copies of these helpers; the new
+//! ones share this module instead so the conventions (integer/LUT
+//! trig, hash-only randomness, f64 time folding) live in one place.
+//! Everything here is bit-identical on armv6 and wasm32: no libm
+//! transcendental calls at runtime, no OS RNG, no std::time.
+
+use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
+use serde::{Deserialize, Serialize};
+
+use crate::frames::text::Rgb;
+
+/// Caller-injected local wall-clock sample. The driver fills this
+/// from chrono (honouring an optional IANA timezone) and the dash
+/// preview from `Date` — `millis` lets clock-driven animation (the
+/// tetris drop sequence) run smoothly off the wall clock instead of
+/// the free-running step counter. Missing fields default to zero, so
+/// older callers that only send h/m/s still parse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct LocalTime {
+    #[serde(default)]
+    pub hour: u8,
+    #[serde(default)]
+    pub minute: u8,
+    #[serde(default)]
+    pub second: u8,
+    #[serde(default)]
+    pub millis: u16,
+}
+
+impl LocalTime {
+    /// Clamped components — a malformed injected time must never
+    /// index out of a table.
+    #[must_use]
+    pub(crate) fn sanitized(self) -> Self {
+        Self {
+            hour: self.hour.min(23),
+            minute: self.minute.min(59),
+            second: self.second.min(59),
+            millis: self.millis.min(999),
+        }
+    }
+}
+
+/// `f32::clamp` propagates NaN, and the driver feeds raw persisted
+/// configs straight into render — NaN falls back to `default`.
+pub(crate) fn finite_clamp(v: f32, lo: f32, hi: f32, default: f32) -> f32 {
+    if v.is_nan() {
+        default
+    } else {
+        v.clamp(lo, hi)
+    }
+}
+
+/// lowbias32-style u32 finalizer — the only randomness source.
+pub(crate) fn mix(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    h
+}
+
+pub(crate) fn hash2(a: u32, b: u32) -> u32 {
+    mix(a.wrapping_mul(0x9e37_79b9) ^ mix(b ^ 0x632b_e5ab))
+}
+
+pub(crate) fn hash3(a: u32, b: u32, c: u32) -> u32 {
+    mix(hash2(a, b) ^ c.wrapping_mul(0x85eb_ca6b))
+}
+
+/// Step counter folded onto a power-of-two `period` after scaling by
+/// `speed` — computed in f64 so it stays exact far past 2^24 steps,
+/// then wrapped before narrowing. Returns [0, period).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+pub(crate) fn fold_step(step: usize, speed: f32, period: u32) -> u32 {
+    let t = (step as f64) * f64::from(speed);
+    (t.rem_euclid(f64::from(period))) as u32 % period.max(1)
+}
+
+/* ─── trig ───────────────────────────────────────────────────────── */
+
+/// Sine of an 8-bit phase (256 = one turn), Q10 amplitude (±1024).
+pub(crate) fn sin8(phase: u32) -> i32 {
+    i32::from(SIN_LUT[(phase & 0xff) as usize])
+}
+
+/// Cosine counterpart of [`sin8`].
+pub(crate) fn cos8(phase: u32) -> i32 {
+    sin8(phase.wrapping_add(64))
+}
+
+/// Sine of a 16-bit phase (65536 = one turn) with linear
+/// interpolation between LUT entries, Q10 amplitude. Smooth enough
+/// for slow sub-pixel motion.
+pub(crate) fn sin16(phase: u32) -> i32 {
+    let p = phase & 0xffff;
+    let i = p >> 8;
+    let f = (p & 0xff) as i32;
+    let a = sin8(i);
+    let b = sin8(i + 1);
+    a + (((b - a) * f) >> 8)
+}
+
+const SIN_LUT: [i16; 256] = build_sin_lut();
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+const fn build_sin_lut() -> [i16; 256] {
+    let mut out = [0i16; 256];
+    let mut i = 0;
+    while i < 256 {
+        let x = (i as f32) * (2.0 * core::f32::consts::PI / 256.0);
+        let y = sin_const(x) * 1024.0;
+        // Round half away from zero.
+        out[i] = if y >= 0.0 { (y + 0.5) as i16 } else { (y - 0.5) as i16 };
+        i += 1;
+    }
+    out
+}
+
+const fn sin_const(x: f32) -> f32 {
+    let pi = core::f32::consts::PI;
+    let mut x = x;
+    while x > pi {
+        x -= 2.0 * pi;
+    }
+    while x < -pi {
+        x += 2.0 * pi;
+    }
+    let x2 = x * x;
+    x * (1.0 - x2 / 6.0 + x2 * x2 / 120.0 - x2 * x2 * x2 / 5040.0
+        + x2 * x2 * x2 * x2 / 362_880.0
+        - x2 * x2 * x2 * x2 * x2 / 39_916_800.0)
+}
+
+/* ─── color ──────────────────────────────────────────────────────── */
+
+pub(crate) type C3 = [u8; 3];
+
+pub(crate) const fn rgb(c: Rgb) -> C3 {
+    [c.r, c.g, c.b]
+}
+
+/// Scale by a Q8 factor (256 = unity; >256 brightens, saturating).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn scale(c: C3, q8: u32) -> C3 {
+    let s = |v: u8| ((u32::from(v) * q8) >> 8).min(255) as u8;
+    [s(c[0]), s(c[1]), s(c[2])]
+}
+
+/// Linear blend, `t` in Q8 (0 = a, 256 = b).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn lerp(a: C3, b: C3, t: u32) -> C3 {
+    let t = t.min(256) as i32;
+    let l = |x: u8, y: u8| (i32::from(x) + (((i32::from(y) - i32::from(x)) * t) >> 8)) as u8;
+    [l(a[0], b[0]), l(a[1], b[1]), l(a[2], b[2])]
+}
+
+/// Six-segment HSV hue wheel at full saturation/value; `h` in [0, 256).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn hue(h: u32) -> C3 {
+    let h = (h & 0xff) * 6;
+    let seg = h >> 8;
+    let f = (h & 0xff) as u8;
+    let (up, down) = (f, 255 - f);
+    match seg {
+        0 => [255, up, 0],
+        1 => [down, 255, 0],
+        2 => [0, 255, up],
+        3 => [0, down, 255],
+        4 => [up, 0, 255],
+        _ => [255, 0, down],
+    }
+}
+
+/* ─── framebuffer ────────────────────────────────────────────────── */
+
+pub(crate) const FB: usize = 64;
+
+/// Fixed 64×64 RGB buffer (12 KiB, stack-allocated — no per-frame
+/// heap churn on the Pi Zero). Scenes paint into it with set/add and
+/// flush once; the canvas clips anything off its own bounds.
+pub(crate) struct Frame {
+    pub px: [C3; FB * FB],
+}
+
+impl Frame {
+    pub(crate) fn new() -> Self {
+        Self { px: [[0; 3]; FB * FB] }
+    }
+
+    #[inline]
+    #[allow(clippy::cast_sign_loss)]
+    pub(crate) fn set(&mut self, x: i32, y: i32, c: C3) {
+        if (0..FB as i32).contains(&x) && (0..FB as i32).contains(&y) {
+            self.px[y as usize * FB + x as usize] = c;
+        }
+    }
+
+    #[inline]
+    #[allow(clippy::cast_sign_loss)]
+    pub(crate) fn get(&self, x: i32, y: i32) -> C3 {
+        if (0..FB as i32).contains(&x) && (0..FB as i32).contains(&y) {
+            self.px[y as usize * FB + x as usize]
+        } else {
+            [0; 3]
+        }
+    }
+
+    /// Saturating additive blend.
+    #[inline]
+    #[allow(clippy::cast_sign_loss)]
+    pub(crate) fn add(&mut self, x: i32, y: i32, c: C3) {
+        if (0..FB as i32).contains(&x) && (0..FB as i32).contains(&y) {
+            let p = &mut self.px[y as usize * FB + x as usize];
+            p[0] = p[0].saturating_add(c[0]);
+            p[1] = p[1].saturating_add(c[1]);
+            p[2] = p[2].saturating_add(c[2]);
+        }
+    }
+
+    /// Alpha blend toward `c` by Q8 `a`.
+    #[inline]
+    pub(crate) fn blend(&mut self, x: i32, y: i32, c: C3, a: u32) {
+        let cur = self.get(x, y);
+        self.set(x, y, lerp(cur, c, a));
+    }
+
+    pub(crate) fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: C3) {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                self.set(xx, yy, c);
+            }
+        }
+    }
+
+    /// Write every pixel to the canvas (full-frame scenes).
+    #[allow(clippy::cast_possible_wrap)]
+    pub(crate) fn flush<D>(&self, canvas: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb888>,
+    {
+        canvas.draw_iter(self.px.iter().enumerate().map(|(i, c)| {
+            Pixel(Point::new((i % FB) as i32, (i / FB) as i32), Rgb888::new(c[0], c[1], c[2]))
+        }))
+    }
+
+    /// Write only lit pixels (sparse scenes over the cleared canvas).
+    #[allow(clippy::cast_possible_wrap)]
+    pub(crate) fn flush_lit<D>(&self, canvas: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb888>,
+    {
+        canvas.draw_iter(self.px.iter().enumerate().filter(|(_, c)| c[0] | c[1] | c[2] != 0).map(
+            |(i, c)| Pixel(Point::new((i % FB) as i32, (i / FB) as i32), Rgb888::new(c[0], c[1], c[2])),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sin_lut_is_sane() {
+        assert_eq!(sin8(0), 0);
+        assert_eq!(sin8(64), 1024);
+        assert_eq!(sin8(128), 0);
+        assert_eq!(sin8(192), -1024);
+        assert_eq!(cos8(0), 1024);
+        // Interpolated variant agrees at LUT nodes.
+        assert_eq!(sin16(64 << 8), 1024);
+    }
+
+    #[test]
+    fn fold_step_stays_in_range_far_out() {
+        for step in [0usize, 1, 1 << 24, (1 << 40) + 7, usize::MAX / 3] {
+            assert!(fold_step(step, 1.7, 4096) < 4096);
+        }
+    }
+
+    #[test]
+    fn local_time_sanitizes() {
+        let t = LocalTime { hour: 99, minute: 99, second: 99, millis: 9999 }.sanitized();
+        assert_eq!((t.hour, t.minute, t.second, t.millis), (23, 59, 59, 999));
+    }
+}

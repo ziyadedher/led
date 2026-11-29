@@ -136,7 +136,7 @@ fn every_mode() -> Vec<(String, Mode)> {
     }
     for tag in [
         "Plasma", "Fire", "Rain", "Starfield", "Lava", "Warp", "Physarum", "Rd", "Fluid", "Sand",
-        "Swarm",
+        "Swarm", "Tetris", "Fireworks", "Aquarium", "City", "Maze", "Sort",
     ] {
         let mode: Mode = serde_json::from_str(&format!("{{\"{tag}\":{{}}}}")).unwrap();
         modes.push((tag.to_lowercase(), mode));

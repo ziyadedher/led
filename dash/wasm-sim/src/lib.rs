@@ -2,7 +2,7 @@
 //! [`Renderer::tick`] each rAF; tick returns RGBA bytes the JS side
 //! paints onto a 64×64 ImageData.
 
-use display_core::{render_with_sims, Scene, SimHost};
+use display_core::{render_with_sims, LocalTime, Mode, Scene, SimHost};
 use embedded_graphics::{
     pixelcolor::Rgb888, prelude::*, draw_target::DrawTarget, geometry::Size,
 };
@@ -57,6 +57,27 @@ impl Renderer {
         self.scene =
             serde_json::from_str(json).map_err(|e| JsError::new(&format!("frame parse: {e}")))?;
         Ok(())
+    }
+
+    /// Patch the injected local wall-clock time of the active scene
+    /// without a JSON round-trip. The time-of-day scenes (tetris,
+    /// aquarium, city) read `now` — tetris animates its drop sequence
+    /// off `millis` — so call this every frame, before `tick`, with
+    /// the browser's local `Date` (hours/minutes/seconds/ms). A no-op
+    /// for other modes, and while the panel is paused/off (the frame
+    /// freezes, mirroring the driver's freeze-on-pause).
+    #[wasm_bindgen(js_name = setLocalTime)]
+    pub fn set_local_time(&mut self, hour: u8, minute: u8, second: u8, millis: u16) {
+        if self.scene.panel.is_paused || self.scene.panel.is_off {
+            return;
+        }
+        let now = LocalTime { hour, minute, second, millis };
+        match &mut self.scene.mode {
+            Mode::Tetris(t) => t.now = now,
+            Mode::Aquarium(a) => a.now = now,
+            Mode::City(c) => c.now = now,
+            _ => {}
+        }
     }
 
     /// Render the current frame into the pixel buffer and return the

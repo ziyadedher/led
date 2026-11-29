@@ -5,7 +5,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use chrono::{Local, Timelike};
 use chrono_tz::Tz;
 use display_core::{
+    aquarium::AquariumSceneConfig,
     boot::BootScene,
+    city::CitySceneConfig,
     clock::{ClockSceneConfig, ClockTime},
     gif::GifScene,
     image::ImageScene,
@@ -15,8 +17,9 @@ use display_core::{
     shapes::ShapesScene,
     sky::{SkySceneConfig, SkyTime},
     test::TestScene,
+    tetris::TetrisSceneConfig,
     text::TextScene,
-    Scene, Mode, PanelState, SimHost,
+    LocalTime, Scene, Mode, PanelState, SimHost,
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -300,6 +303,9 @@ struct FrameState {
     /// the displayed time doesn't advance even though `render()` is
     /// still running.
     last_clock_now: Option<ClockTime>,
+    /// Same freeze-on-pause idea for the millisecond-resolution local
+    /// time the tetris/aquarium/city scenes consume.
+    last_local_now: Option<LocalTime>,
 }
 
 impl FrameState {
@@ -311,6 +317,7 @@ impl FrameState {
             &mut self.life_state,
             &mut self.config_cache,
             &mut self.last_clock_now,
+            &mut self.last_local_now,
         )
     }
 
@@ -437,6 +444,41 @@ fn sample_time(timezone: Option<&str>) -> ClockTime {
         minute: u8::try_from(m).unwrap_or(0),
         second: u8::try_from(s).unwrap_or(0),
     }
+}
+
+/// Local wall-clock sample with milliseconds, in `timezone` (IANA)
+/// or the Pi's system zone. Feeds the scenes that animate off the
+/// wall clock (tetris's drop sequence) or follow the time of day.
+fn sample_local(timezone: Option<&str>) -> LocalTime {
+    let tz = timezone.filter(|s| !s.is_empty()).and_then(|s| s.parse::<Tz>().ok());
+    let (h, m, s, ms) = if let Some(tz) = tz {
+        let now = chrono::Utc::now().with_timezone(&tz);
+        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+    } else {
+        let now = Local::now();
+        (now.hour(), now.minute(), now.second(), now.timestamp_subsec_millis())
+    };
+    LocalTime {
+        hour: u8::try_from(h).unwrap_or(0),
+        minute: u8::try_from(m).unwrap_or(0),
+        // Leap-second representations can push these past 59/999.
+        second: u8::try_from(s.min(59)).unwrap_or(0),
+        millis: u16::try_from(ms.min(999)).unwrap_or(0),
+    }
+}
+
+/// [`sample_local`], frozen while the panel is paused (mirrors the
+/// clock arm) so time-driven animation holds still with everything
+/// else.
+fn local_now(paused: bool, timezone: Option<&str>, last: &mut Option<LocalTime>) -> LocalTime {
+    if paused {
+        if let Some(t) = *last {
+            return t;
+        }
+    }
+    let sampled = sample_local(timezone);
+    *last = Some(sampled);
+    sampled
 }
 
 impl LifeState {
@@ -611,6 +653,7 @@ fn build_mode(
     life_state: &mut Option<LifeState>,
     config_cache: &mut ConfigCache,
     last_clock_now: &mut Option<ClockTime>,
+    last_local_now: &mut Option<LocalTime>,
 ) -> Mode {
     if let Some(setup_frame) = setup {
         *life_state = None;
@@ -757,6 +800,36 @@ fn build_mode(
                 second: local.second,
             }))
         }
+        // Third-wave time-of-day scenes: persisted config carries an
+        // optional timezone; `now` (with millis) is sampled here and
+        // frozen while paused, like the clock arm.
+        "tetris" => {
+            *life_state = None;
+            let config: TetrisSceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::Tetris(config.into_frame(now))
+        }
+        "aquarium" => {
+            *life_state = None;
+            let config: AquariumSceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::Aquarium(config.into_frame(now))
+        }
+        "city" => {
+            *life_state = None;
+            let config: CitySceneConfig =
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default();
+            let now = local_now(snapshot.panel.is_paused, config.timezone.as_deref(), last_local_now);
+            Mode::City(config.into_frame(now))
+        }
+        "fireworks" => {
+            *life_state = None;
+            Mode::Fireworks(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
         // Stateful sims: payload is just the parsed config; the
         // render path advances state via the SimHost.
         "physarum" => {
@@ -786,6 +859,18 @@ fn build_mode(
         "swarm" => {
             *life_state = None;
             Mode::Swarm(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
+        "maze" => {
+            *life_state = None;
+            Mode::Maze(
+                serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
+            )
+        }
+        "sort" => {
+            *life_state = None;
+            Mode::Sort(
                 serde_json::from_value(snapshot.panel.mode_config.clone()).unwrap_or_default(),
             )
         }
@@ -948,6 +1033,21 @@ mod tests {
         let n = repaints(&generations);
         assert!(n >= 3, "animated scene should keep repainting (got {n})");
         assert!(n < 60, "re-rendered {n} times for ~13 scene steps");
+    }
+
+    #[test]
+    fn local_now_freezes_while_paused() {
+        let frozen = LocalTime { hour: 1, minute: 2, second: 3, millis: 4 };
+        let mut last = Some(frozen);
+        assert_eq!(local_now(true, None, &mut last), frozen);
+        // Unpaused: samples fresh and remembers it.
+        let fresh = local_now(false, Some("UTC"), &mut last);
+        assert_eq!(last, Some(fresh));
+        assert!(fresh.millis < 1000 && fresh.second < 60);
+        // Paused with nothing remembered yet: sample once, then hold.
+        let mut none = None;
+        let first = local_now(true, Some("not/a-zone"), &mut none);
+        assert_eq!(none, Some(first));
     }
 }
 

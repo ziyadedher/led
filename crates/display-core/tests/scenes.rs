@@ -834,3 +834,194 @@ fn sims_evolve_with_a_persistent_host() {
         assert_ne!(warm, canvas.pixels, "{label}: sim does not evolve");
     }
 }
+
+/* ─── third-wave scenes ──────────────────────────────────────────── */
+
+fn local(hour: u8, minute: u8, second: u8, millis: u16) -> display_core::LocalTime {
+    display_core::LocalTime { hour, minute, second, millis }
+}
+
+#[test]
+fn third_wave_stateless_scenes_render_deterministically_and_animate() {
+    use display_core::{aquarium, city, fireworks, tetris};
+    assert_ambient_invariants(Mode::Fireworks(fireworks::FireworksScene::default()), "fireworks");
+    for theme in [aquarium::AquariumTheme::Reef, aquarium::AquariumTheme::Lagoon, aquarium::AquariumTheme::Deep] {
+        for hour in [3, 7, 12, 19] {
+            let cfg = aquarium::AquariumSceneConfig { theme, ..Default::default() };
+            assert_ambient_invariants(Mode::Aquarium(cfg.into_frame(local(hour, 15, 0, 0))), "aquarium");
+        }
+    }
+    for theme in [city::CityTheme::Classic, city::CityTheme::Neon, city::CityTheme::Snow] {
+        for hour in [3, 8, 13, 19, 22] {
+            let cfg = city::CitySceneConfig { theme, ..Default::default() };
+            assert_ambient_invariants(Mode::City(cfg.into_frame(local(hour, 40, 0, 0))), "city");
+        }
+    }
+    // Tetris mid-minute: settled board + the idle glint sweep.
+    let t = tetris::TetrisSceneConfig::default().into_frame(local(12, 34, 30, 0));
+    assert_ambient_invariants(Mode::Tetris(t), "tetris");
+}
+
+#[test]
+fn tetris_rebuilds_changed_digits_at_the_minute() {
+    use display_core::tetris::TetrisSceneConfig;
+    let lit_at = |second: u8, millis: u16| {
+        let scene = scene_with(Mode::Tetris(
+            TetrisSceneConfig::default().into_frame(local(12, 34, second, millis)),
+        ));
+        let mut c = MockCanvas::new(W, H);
+        // Step chosen so the idle glint sits off the digits.
+        render(&scene, 400, &mut c).unwrap();
+        c
+    };
+    let settled = lit_at(40, 600); // colon off (millis ≥ 500)
+    // 12:33 → 12:34: only the last digit rebuilds; right after the
+    // fall-away it has fewer cells than the settled board.
+    let mid = lit_at(0, 700);
+    assert!(mid.lit_count() < settled.lit_count(), "changed digit should still be building");
+    // A paused panel (frozen `now`) freezes the drop: same time → same frame.
+    assert_eq!(lit_at(1, 250).pixels, lit_at(1, 250).pixels);
+    // The unchanged hour digits are identical throughout.
+    for y in 0..H {
+        for x in 0..20 {
+            assert_eq!(mid.at(x, y), settled.at(x, y), "hour digits must hold still ({x},{y})");
+        }
+    }
+}
+
+#[test]
+fn tetris_hour_rollover_line_clears() {
+    use display_core::tetris::TetrisSceneConfig;
+    let scene = scene_with(Mode::Tetris(
+        TetrisSceneConfig::default().into_frame(local(14, 0, 0, 50)),
+    ));
+    let mut c = MockCanvas::new(W, H);
+    render(&scene, 0, &mut c).unwrap();
+    let white = c.pixels.iter().filter(|p| **p == Rgb888::new(255, 255, 255)).count();
+    assert!(white > 40, "old board should flash white on the hour (got {white})");
+}
+
+#[test]
+fn third_wave_sims_evolve() {
+    use display_core::{maze, render_with_sims, sort, SimHost};
+    let modes: Vec<(Mode, &str)> = vec![
+        (Mode::Maze(maze::MazeConfig::default()), "maze"),
+        (
+            Mode::Maze(maze::MazeConfig {
+                algorithm: maze::MazeAlgorithm::Kruskal,
+                solver: maze::MazeSolver::Mouse,
+                ..Default::default()
+            }),
+            "maze-kruskal",
+        ),
+        (Mode::Sort(sort::SortConfig::default()), "sort"),
+        (
+            Mode::Sort(sort::SortConfig { style: sort::SortStyle::Wheel, ..Default::default() }),
+            "sort-wheel",
+        ),
+    ];
+    for (mode, label) in modes {
+        let scene = scene_with(mode);
+        let mut sims = SimHost::default();
+        let mut canvas = MockCanvas::new(W, H);
+        for i in 0..24 {
+            render_with_sims(&scene, i * 10, &mut sims, &mut canvas).unwrap();
+        }
+        let warm = canvas.pixels.clone();
+        assert!(canvas.lit_count() > 0, "{label}: warmed sim renders nothing");
+        for i in 24..60 {
+            render_with_sims(&scene, i * 10, &mut sims, &mut canvas).unwrap();
+        }
+        assert_ne!(warm, canvas.pixels, "{label}: sim does not evolve");
+    }
+}
+
+#[test]
+fn third_wave_sims_are_deterministic_across_hosts() {
+    use display_core::{maze, render_with_sims, sort, SimHost};
+    for mode in [Mode::Maze(maze::MazeConfig::default()), Mode::Sort(sort::SortConfig::default())] {
+        let scene = scene_with(mode);
+        let run = || {
+            let mut sims = SimHost::default();
+            let mut c = MockCanvas::new(W, H);
+            for i in 0..200 {
+                render_with_sims(&scene, 1000 + i * 3, &mut sims, &mut c).unwrap();
+            }
+            c.pixels
+        };
+        assert_eq!(run(), run(), "same step sequence must give the same frame (driver/wasm lockstep)");
+    }
+}
+
+#[test]
+fn third_wave_scenes_survive_config_extremes() {
+    use display_core::{aquarium, city, fireworks, maze, render_with_sims, sort, tetris, SimHost};
+    let extremes: Vec<Mode> = vec![
+        Mode::Tetris(tetris::TetrisScene {
+            cell: 0,
+            speed: f32::NAN,
+            now: local(99, 99, 99, 9999),
+            ..Default::default()
+        }),
+        Mode::Tetris(tetris::TetrisScene { cell: 255, speed: 1e9, seconds_bar: true, ..Default::default() }),
+        Mode::Fireworks(fireworks::FireworksScene {
+            density: f32::NAN,
+            finale_minutes: u32::MAX,
+            ..Default::default()
+        }),
+        Mode::Fireworks(fireworks::FireworksScene { density: 1e9, finale_minutes: 1, ..Default::default() }),
+        Mode::Aquarium(aquarium::AquariumScene {
+            fish: u32::MAX,
+            speed: f32::NAN,
+            now: local(200, 200, 0, 0),
+            ..Default::default()
+        }),
+        Mode::Aquarium(aquarium::AquariumScene { fish: 0, speed: -5.0, bubbles: false, ..Default::default() }),
+        Mode::City(city::CityScene {
+            seed: u32::MAX,
+            timelapse: true,
+            now: local(255, 255, 255, 65535),
+            ..Default::default()
+        }),
+        Mode::Maze(maze::MazeConfig { speed: f32::NAN, ..Default::default() }),
+        Mode::Maze(maze::MazeConfig { speed: 1e9, ..Default::default() }),
+        Mode::Sort(sort::SortConfig { speed: f32::INFINITY, ..Default::default() }),
+        Mode::Sort(sort::SortConfig { speed: f32::NAN, style: sort::SortStyle::Dots, ..Default::default() }),
+    ];
+    for mode in extremes {
+        let scene = scene_with(mode);
+        let mut sims = SimHost::default();
+        let mut canvas = MockCanvas::new(W, H);
+        for step in [0usize, 7, 12_345, (1 << 26) + 3, usize::MAX / 2] {
+            render_with_sims(&scene, step, &mut sims, &mut canvas).unwrap();
+        }
+    }
+}
+
+#[test]
+fn third_wave_configs_parse_from_sparse_json() {
+    // The dash persists partial configs; every field must default.
+    for json in [
+        r#"{"Tetris":{}}"#,
+        r#"{"Fireworks":{}}"#,
+        r#"{"Aquarium":{}}"#,
+        r#"{"City":{}}"#,
+        r#"{"Maze":{}}"#,
+        r#"{"Sort":{}}"#,
+        r#"{"Tetris":{"palette":"Neon","cell":2,"format":"H12","now":{"hour":9,"minute":5,"second":1}}}"#,
+        r#"{"Fireworks":{"palette":"Gold","shape":"Heart","density":2.0}}"#,
+        r#"{"Aquarium":{"theme":"Deep","fish":3,"follow_daylight":false}}"#,
+        r#"{"City":{"theme":"Snow","seed":42,"timelapse":true}}"#,
+        r#"{"Maze":{"algorithm":"Prim","solver":"Mouse","palette":"Ember"}}"#,
+        r#"{"Sort":{"algorithm":"Heap","style":"Wheel","palette":"Ice","labels":false}}"#,
+    ] {
+        let mode: Mode = serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"));
+        let mut canvas = MockCanvas::new(W, H);
+        render(&scene_with(mode), 500, &mut canvas).unwrap();
+    }
+    // Persisted (driver-side) configs carry a timezone, not `now`.
+    let _: display_core::tetris::TetrisSceneConfig =
+        serde_json::from_str(r#"{"timezone":"America/Los_Angeles"}"#).unwrap();
+    let _: display_core::aquarium::AquariumSceneConfig = serde_json::from_str("{}").unwrap();
+    let _: display_core::city::CitySceneConfig = serde_json::from_str("{}").unwrap();
+}
