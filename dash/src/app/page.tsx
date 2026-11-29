@@ -23,7 +23,7 @@ import { PANEL_CONTENT_ID, PanelSwitcher } from "@/app/components/PanelSwitcher"
 import { PreviewStage } from "@/app/components/PreviewStage";
 import { Sheet } from "@/app/components/Sheet";
 import { Toaster } from "@/app/components/Toaster";
-import { EmptyState, EYEBROW_CLASS, FOCUS_RING, Kbd } from "@/app/components/ui";
+import { EmptyState, FOCUS_RING, Kbd } from "@/app/components/ui";
 import { PanelContext } from "@/app/context";
 import { SCENES } from "@/app/scenes";
 import { ModeGallery } from "@/app/scenes/ModeGallery";
@@ -318,7 +318,7 @@ export default function Page() {
 
         {/* Phone: panel pills. */}
         {hasPanels ? (
-          <div className="px-4 pt-3 lg:hidden">
+          <div className="px-4 lg:hidden">
             <PanelSwitcher panelId={panelId} onChange={setChosenPanelId} variant="pills" />
           </div>
         ) : null}
@@ -326,18 +326,13 @@ export default function Page() {
         {/* Desktop: fleet rail. */}
         <aside
           aria-label="Fleet"
-          className="hidden overflow-y-auto border-r border-(--color-border)/70 px-4 py-5 lg:block"
+          className="hidden overflow-y-auto border-r border-(--color-hairline) px-3 py-4 lg:block"
         >
-          <h2 className={`${EYEBROW_CLASS} mb-3 px-1`}>Fleet</h2>
+          <h2 className="sr-only">Panels</h2>
           <PanelSwitcher panelId={panelId} onChange={setChosenPanelId} variant="rail" />
-          <div className="mt-6 space-y-1.5 px-1 text-[12px] text-(--color-text-faint)">
-            <p className="flex items-center gap-2">
-              <Kbd>1</Kbd>–<Kbd>9</Kbd> or <Kbd>[</Kbd> <Kbd>]</Kbd> switch panel
-            </p>
-            <p className="flex items-center gap-2">
-              <Kbd>/</Kbd> find a mode · <Kbd>?</Kbd> all shortcuts
-            </p>
-          </div>
+          <p className="mt-5 flex items-center gap-2 px-3 text-[12.5px] text-(--color-text-faint)">
+            <Kbd>?</Kbd> keyboard shortcuts
+          </p>
         </aside>
 
         <main
@@ -393,7 +388,7 @@ export default function Page() {
                 <div className="hidden lg:block">
                   <PanelControls panel={activePanel} offline={offline} variant="inline" />
                 </div>
-                <div className="hidden rounded-(--radius-card) border border-(--color-border)/80 bg-(--color-surface)/50 p-4 lg:block">
+                <div className="hidden border-t border-(--color-hairline) pt-4 lg:block">
                   <LivePanel
                     panel={activePanel}
                     panels={panelsData ?? []}
@@ -434,20 +429,16 @@ export default function Page() {
               if (textual && !window.matchMedia("(min-width: 1024px)").matches) setTyping(true);
             }}
             onBlur={() => setTyping(false)}
-            className="px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-border)/70 lg:px-6 lg:pt-6 lg:pb-10"
+            className="px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-hairline) lg:px-6 lg:pt-6 lg:pb-10"
           >
             {activePanel ? (
               <>
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className={EYEBROW_CLASS}>Showing on {activePanel.name}</p>
-                    <h2
-                      className="mt-1 font-display text-[30px] leading-[1.05] font-black tracking-[0.01em] text-(--color-text)"
-                      style={{ textShadow: "0 0 18px rgb(255 255 255 / 0.08)" }}
-                    >
+                    <h2 className="font-display text-[26px] leading-[1.1] font-semibold text-(--color-text)">
                       {meta.label}
                     </h2>
-                    <p className="mt-1 text-[13.5px] text-(--color-text-dim)">{meta.blurb}</p>
+                    <p className="mt-1 text-[14px] text-(--color-text-dim)">{meta.blurb}</p>
                   </div>
                   <button
                     type="button"
@@ -474,7 +465,7 @@ export default function Page() {
                 <div
                   role="tablist"
                   aria-label="Inspector"
-                  className="mb-4 hidden gap-1 rounded-full border border-(--color-border) bg-(--color-bg)/60 p-1 lg:flex"
+                  className="mb-5 hidden gap-6 border-b border-(--color-hairline) lg:flex"
                 >
                   {(["settings", "modes"] as const).map((tab) => (
                     <button
@@ -494,15 +485,14 @@ export default function Page() {
                         }
                       }}
                       className={[
-                        "flex min-h-9 flex-1 items-center justify-center gap-2 rounded-full text-[13.5px] font-semibold transition-colors",
+                        "-mb-px flex min-h-10 items-center gap-2 border-b-2 text-[14px] font-medium transition-colors",
                         inspectorTab === tab
-                          ? "bg-(--color-surface-3) text-(--color-text) shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]"
-                          : "text-(--color-text-dim) hover:text-(--color-text)",
+                          ? "border-(--color-accent) text-(--color-text)"
+                          : "border-transparent text-(--color-text-dim) hover:text-(--color-text)",
                         FOCUS_RING,
                       ].join(" ")}
                     >
                       {tab === "settings" ? "Settings" : "All modes"}
-                      <Kbd>{tab === "settings" ? "S" : "M"}</Kbd>
                     </button>
                   ))}
                 </div>

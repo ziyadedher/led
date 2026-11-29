@@ -1,10 +1,9 @@
 "use client";
 
 /**
- * Visual chrome for every per-mode settings form: a machined plate
- * with a small header (title + live status) and a padded body. The
- * inspector above it already names the mode in large type, so the
- * header stays quiet.
+ * Layout for every per-mode settings form: rows separated by
+ * hairlines, directly on the page. The inspector above already names
+ * the mode in large type.
  */
 export function ComposerShell({
   title,
@@ -25,23 +24,27 @@ export function ComposerShell({
   padded?: boolean;
   children: React.ReactNode;
 }) {
+  // No plate: settings sit directly on the page under the mode's name.
+  // A visible header only appears when the form has its own title
+  // (e.g. "New message"); generic "Settings" chrome is redundant.
   return (
-    <section className="plate relative" aria-label={ariaLabel ?? title}>
-      <header className="flex items-center justify-between gap-3 border-b border-(--color-hairline) px-4 py-3">
-        <h3 className="text-[13px] font-semibold text-(--color-text)">
-          {heading ?? "Settings"}
-        </h3>
-        {status ? (
-          <span
-            role="status"
-            className="min-w-0 truncate font-mono text-[11px] text-(--color-text-faint)"
-          >
-            {status}
-          </span>
-        ) : null}
-      </header>
+    <section className="relative" aria-label={ariaLabel ?? title}>
+      {heading ? (
+        <header className="mb-3 flex items-baseline justify-between gap-3">
+          <h3 className="text-[15px] font-semibold text-(--color-text)">{heading}</h3>
+          {status ? (
+            <span role="status" className="min-w-0 truncate text-[13px] text-(--color-text-faint)">
+              {status}
+            </span>
+          ) : null}
+        </header>
+      ) : null}
 
-      {padded ? <div className="space-y-5 px-4 py-4">{children}</div> : children}
+      {padded ? (
+        <div className="divide-y divide-(--color-hairline) [&>*]:py-4 [&>*:first-child]:pt-0">{children}</div>
+      ) : (
+        children
+      )}
     </section>
   );
 }

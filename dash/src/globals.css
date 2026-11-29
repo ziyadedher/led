@@ -12,48 +12,52 @@
 @custom-variant can-hover (@media (hover: hover) and (pointer: fine));
 
 /*
- * ── Design language: "bench instrument" ─────────────────────────────
- * The dash is a remote for a physical light. The page is the dark
- * bench it sits on (warm graphite, a faint LED-pitch dot grid), the
- * matrix preview is the hero object, and controls read like
- * well-machined hardware: rounded, tactile, generous. One accent
- * (LED orange) marks what's on / primary; phosphor green means live.
+ * ── Design language: "lit object" ───────────────────────────────────
+ * The dash is a remote for a physical light, so the only thing that
+ * glows is light. The page is the matte, anodized metal of the panel's
+ * frame; the matrix preview is the one bright object; LED orange (the
+ * panel's own default colour) appears only where something is actually
+ * on or selected. Everything else is plain type on hairlines: no card
+ * plates, no pill chrome, no all-caps eyebrows.
  *
- * Type: Doto (a dot-matrix face — the panel's own idiom) for display
- * and numerals ≥16px only; Schibsted Grotesk for everything people read;
- * JetBrains Mono for small technical labels and values.
+ * Type: Archivo throughout. Wide (font-display) for the wordmark and
+ * mode names, normal width for everything people read; tabular figures
+ * for values. Mono only for hex colour codes.
  */
 @theme {
   --font-sans:
     var(--font-body), ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
-  --font-mono:
+  /* "mono" now means tabular Archivo: small values and labels read as
+   * part of the same voice. Real monospace is --font-code (hex codes). */
+  --font-mono: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-code:
     var(--font-jetbrains), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --font-display: var(--font-doto), var(--font-jetbrains), ui-monospace, monospace;
+  --font-display: var(--font-body), ui-sans-serif, system-ui, sans-serif;
   --font-pixel: var(--font-display);
 
-  --color-bg: #0b0a09;
-  --color-surface: #13120f;
-  --color-surface-2: #1a1915;
-  --color-surface-3: #23211c;
-  --color-hairline: #25231e;
-  --color-border: #302d27;
-  --color-border-strong: #4a453c;
+  --color-bg: #191b1d;
+  --color-surface: #1d2022;
+  --color-surface-2: #222528;
+  --color-surface-3: #2a2e31;
+  --color-hairline: #282b2f;
+  --color-border: #33373b;
+  --color-border-strong: #4b5056;
 
   /* Text ramp, each tier ≥4.5:1 on every surface it sits on (bg →
    * surface-3). Warm-tinted to match the bench. */
-  --color-text: #efebe4;
-  --color-text-muted: #c6c0b5;
-  --color-text-dim: #aaa398;
-  --color-text-faint: #918a7f;
+  --color-text: #ecedee;
+  --color-text-muted: #c4c8cc;
+  --color-text-dim: #a6abb1;
+  --color-text-faint: #8d939a;
 
-  --color-accent: oklch(72.5% 0.17 52);
+  --color-accent: #ff8a2c;
   --color-accent-glow: oklch(78% 0.16 50);
   --color-accent-ink: #1c1006;
   --color-accent-fade: color-mix(in oklch, var(--color-accent) 18%, transparent);
 
-  --color-phosphor: #5dffa9;
-  --color-phosphor-fade: color-mix(in oklch, #5dffa9 18%, transparent);
+  --color-phosphor: #ff8a2c;
+  --color-phosphor-fade: color-mix(in oklch, #ff8a2c 18%, transparent);
   --color-amber: #ffbd59;
   --color-danger: #ff5c70;
 
@@ -66,8 +70,8 @@
   --color-swatch-violet: #a04dff;
   --color-swatch-white: #ffffff;
 
-  --radius-card: 16px;
-  --radius-control: 10px;
+  --radius-card: 12px;
+  --radius-control: 8px;
 
   --shadow-glow:
     0 0 20px -2px var(--color-accent-fade),
@@ -135,15 +139,17 @@ html {
  * orange spill at the top, as if the panel were lighting the desk. */
 body {
   background-color: var(--color-bg);
-  background-image: radial-gradient(
-    rgb(255 240 220 / 0.035) 1px,
-    transparent 1.2px
-  );
-  background-size: 18px 18px;
   color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The wide voice of Archivo for names and the wordmark. */
+.font-display {
+  font-stretch: 125%;
+  letter-spacing: -0.005em;
 }
 
 body::before {
@@ -298,14 +304,8 @@ body::before {
 /* Machined surface for cards/plates: hairline highlight on top,
  * soft drop below. */
 @utility plate {
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklch, var(--color-surface-2) 92%, white 2%),
-    var(--color-surface)
-  );
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-lift);
+  /* Formerly a machined card; now just a region on the page. */
+  background: transparent;
 }
 
 /* LED-dot overlay for pixelated thumbnails: masks each 1/64 cell into

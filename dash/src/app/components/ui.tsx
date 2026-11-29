@@ -18,9 +18,8 @@ export const FOCUS_RING =
 export const MICRO_LABEL_CLASS =
   "font-sans text-[13px] font-medium text-(--color-text-muted)";
 
-/** Small uppercase mono "eyebrow" — used for group headers only. */
-export const EYEBROW_CLASS =
-  "font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--color-text-faint)";
+/** Quiet sentence-case group label (no caps, no tracking, no mono). */
+export const EYEBROW_CLASS = "text-[13px] font-medium text-(--color-text-faint)";
 
 /**
  * Control/section label. Sentence case and readable; the old `::`
@@ -50,10 +49,10 @@ export function MicroLabel({
 }
 
 const PIXEL_SIZE = {
-  sm: "font-mono text-[12px] font-medium",
-  md: "font-mono text-[13px] font-medium",
-  lg: "font-display text-[20px] font-black tracking-[0.02em]",
-  xl: "font-display text-[26px] font-black tracking-[0.02em]",
+  sm: "text-[12.5px] font-medium tabular-nums",
+  md: "text-[13.5px] font-medium tabular-nums",
+  lg: "font-display text-[20px] font-semibold tabular-nums",
+  xl: "font-display text-[26px] font-semibold tabular-nums",
 } as const;
 
 /**
@@ -78,7 +77,7 @@ export function PixelValue({
   );
 }
 
-export type LampTone = "phosphor" | "accent" | "amber" | "danger" | "faint";
+export type LampTone = "phosphor" | "accent" | "amber" | "danger" | "faint" | "unlit";
 
 const LAMP_TONE: Record<LampTone, { bg: string; glow: string | null }> = {
   phosphor: { bg: "bg-(--color-phosphor)", glow: "var(--color-phosphor)" },
@@ -86,6 +85,8 @@ const LAMP_TONE: Record<LampTone, { bg: string; glow: string | null }> = {
   amber: { bg: "bg-(--color-amber)", glow: "var(--color-amber)" },
   danger: { bg: "bg-(--color-danger)", glow: "var(--color-danger)" },
   faint: { bg: "bg-(--color-text-faint)", glow: null },
+  // A dark LED: just its outline (offline panels).
+  unlit: { bg: "border border-(--color-text-faint) bg-transparent", glow: null },
 };
 
 /** Round status LED. Decorative: state is always also spelled in text. */

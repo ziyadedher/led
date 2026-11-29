@@ -241,15 +241,19 @@ function ModeCard({
       aria-busy={pending || undefined}
       aria-label={`${meta.label}: ${meta.blurb}${active ? " (showing now)" : ""}`}
       className={[
-        "group relative flex h-full w-full flex-col overflow-hidden rounded-(--radius-card) border text-left transition-[border-color,transform,box-shadow] duration-200",
+        // No card: the thumbnail is the object, the name sits under it.
+        "group relative flex h-full w-full flex-col rounded-(--radius-control) text-left",
         "active:scale-[0.98]",
-        active
-          ? "border-(--color-accent) bg-(--color-accent)/[0.07] shadow-[0_0_0_1px_var(--color-accent),0_10px_30px_-12px_var(--color-accent)]"
-          : "border-(--color-border) bg-(--color-surface) hover:-translate-y-0.5 hover:border-(--color-border-strong) hover:shadow-[0_14px_30px_-18px_rgb(0_0_0/0.9)]",
         FOCUS_RING,
       ].join(" ")}
     >
-      <span className="relative block aspect-square w-full overflow-hidden bg-[#030303]">
+      <span
+        className={`relative block aspect-square w-full overflow-hidden rounded-(--radius-control) bg-black transition-shadow ${
+          active
+            ? "shadow-[0_0_0_2px_var(--color-accent),0_0_24px_-6px_var(--color-accent)]"
+            : "shadow-[0_0_0_1px_var(--color-hairline)] group-hover:shadow-[0_0_0_1px_var(--color-border-strong)]"
+        }`}
+      >
         <span className="absolute inset-0 grid place-items-center">
           <span className="relative block aspect-square h-full">
             {poster && poster !== "none" ? (
@@ -282,7 +286,7 @@ function ModeCard({
           </span>
         ) : null}
       </span>
-      <span className="flex flex-1 flex-col gap-0.5 px-3 pt-2.5 pb-3">
+      <span className="flex flex-1 flex-col gap-0.5 px-0.5 pt-2 pb-1">
         <span
           className={`text-[14px] leading-tight font-semibold ${active ? "text-(--color-accent)" : "text-(--color-text)"}`}
         >

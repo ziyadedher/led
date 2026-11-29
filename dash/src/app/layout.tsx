@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Doto, Schibsted_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Archivo, JetBrains_Mono } from "next/font/google";
 import React from "react";
 
 import "@/globals.css";
@@ -11,19 +11,13 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
-const bodySans = Schibsted_Grotesk({
+// One family, two voices: Archivo's width axis gives the wordmark and
+// mode names a wide, engraved-label feel (font-display) while body copy
+// stays at normal width. JetBrains Mono is kept for hex values only.
+const archivo = Archivo({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  axes: ["wdth"],
   variable: "--font-body",
-  display: "swap",
-});
-
-// Dot-matrix display face: the panel's own idiom, used for the
-// wordmark, mode names and big numerals only (never body copy).
-const doto = Doto({
-  subsets: ["latin"],
-  weight: ["700", "900"],
-  variable: "--font-doto",
   display: "swap",
 });
 
@@ -39,7 +33,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0b0a09",
+  themeColor: "#191b1d",
   colorScheme: "dark",
   // Draw under the notch / home indicator; the shell pads with
   // env(safe-area-inset-*) where it matters.
@@ -54,7 +48,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${jetbrainsMono.variable} ${bodySans.variable} ${doto.variable}`}
+      className={`dark ${jetbrainsMono.variable} ${archivo.variable}`}
     >
       <body className="font-sans antialiased">{children}</body>
     </html>

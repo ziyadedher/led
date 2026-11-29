@@ -63,10 +63,10 @@ export const STATE_LABEL: Record<PanelState, string> = {
 };
 
 export const STATE_LAMP: Record<PanelState, { tone: LampTone; pulse?: boolean }> = {
-  offline: { tone: "danger" },
+  offline: { tone: "unlit" },
   off: { tone: "faint" },
   paused: { tone: "amber" },
-  live: { tone: "phosphor", pulse: true },
+  live: { tone: "accent" },
 };
 
 const VERSION_NOTE: Record<VersionState, string | null> = {
@@ -139,7 +139,7 @@ export function PanelSwitcher({
       <div
         role="tablist"
         aria-label="Panel"
-        className="no-scrollbar fade-x -mx-4 flex gap-2 overflow-x-auto px-4 py-1"
+        className="no-scrollbar fade-x -mx-4 flex gap-5 overflow-x-auto border-b border-(--color-hairline) px-4"
       >
         {list.map((p, i) => {
           const active = p.id === panelId;
@@ -161,10 +161,11 @@ export function PanelSwitcher({
               onKeyDown={(e) => onKeyDown(e, i)}
               onClick={() => onChange(p.id)}
               className={[
-                "flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[14px] font-medium transition-colors coarse:min-h-11",
+                // Plain text tabs; the selected one is underlined in lit orange.
+                "-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 text-[15px] font-medium transition-colors",
                 active
-                  ? "border-(--color-accent)/70 bg-(--color-accent)/12 text-(--color-text)"
-                  : "border-(--color-border) bg-(--color-surface)/60 text-(--color-text-muted)",
+                  ? "border-(--color-accent) text-(--color-text)"
+                  : "border-transparent text-(--color-text-dim)",
                 FOCUS_RING,
               ].join(" ")}
             >
@@ -178,13 +179,24 @@ export function PanelSwitcher({
   }
 
   return (
-    <div role="tablist" aria-label="Panel" aria-orientation="vertical" className="flex flex-col gap-2">
+    <div role="tablist" aria-label="Panel" aria-orientation="vertical" className="flex flex-col">
       {list.map((p, i) => {
         const active = p.id === panelId;
         const state = panelState(p, now);
         const lamp = STATE_LAMP[state];
         const versionNote = VERSION_NOTE[versionStates[i]];
         const mode = modeMeta(p.mode as PanelMode).label;
+        // One plain line of what the panel is doing; a stale driver only
+        // matters (and only shows) while the panel is actually running.
+        const detail =
+          state === "offline"
+            ? `Offline, last seen ${relativeTime(p.last_seen, now)}`
+            : state === "off"
+              ? "Turned off"
+              : state === "paused"
+                ? `${mode}, paused`
+                : mode;
+        const showVersion = versionNote && state !== "offline" && versionStates[i] === "stale";
         return (
           <button
             key={p.id}
@@ -202,47 +214,36 @@ export function PanelSwitcher({
             onClick={() => onChange(p.id)}
             title={p.description || undefined}
             className={[
-              "group relative flex w-full flex-col gap-1 rounded-(--radius-card) border px-3.5 py-3 text-left transition-colors",
-              active
-                ? "border-(--color-accent)/60 bg-(--color-accent)/[0.08] shadow-[inset_3px_0_0_var(--color-accent)]"
-                : "border-(--color-border) bg-(--color-surface)/60 hover:border-(--color-border-strong) hover:bg-(--color-surface-2)",
+              "group relative flex w-full items-start gap-3 rounded-(--radius-control) py-2.5 pr-2 pl-3 text-left transition-colors",
+              active ? "bg-(--color-surface-2)" : "hover:bg-(--color-surface)",
               FOCUS_RING,
             ].join(" ")}
           >
-            <span className="flex items-center gap-2.5">
-              <Lamp tone={lamp.tone} pulse={active && lamp.pulse} glow={state !== "off"} />
-              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-(--color-text)">
-                {p.name}
-              </span>
-              {p.is_off ? <PowerIcon aria-hidden className="h-4 w-4 text-(--color-text-faint)" /> : null}
-              {i < 9 ? (
-                <span className="hidden opacity-0 transition-opacity group-hover:opacity-100 can-hover:inline">
-                  <Kbd>{i + 1}</Kbd>
-                </span>
-              ) : null}
-            </span>
-            <span className="flex items-center gap-1.5 pl-[18px] text-[12.5px] text-(--color-text-dim)">
+            {active ? (
               <span
-                className={
-                  state === "offline"
-                    ? "text-(--color-text-dim)"
-                    : state === "paused"
-                      ? "text-(--color-amber)"
-                      : ""
-                }
-              >
-                {STATE_LABEL[state]}
-              </span>
-              <span aria-hidden>·</span>
-              <span className="truncate">{mode}</span>
+                aria-hidden
+                className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-(--color-accent) shadow-[0_0_8px_var(--color-accent)]"
+              />
+            ) : null}
+            <span className="mt-[7px]">
+              <Lamp tone={lamp.tone} pulse={active && lamp.pulse} glow={state !== "off"} />
             </span>
-            <span className="flex flex-col pl-[18px] font-mono text-[11px] whitespace-nowrap text-(--color-text-faint)">
-              <span>seen {relativeTime(p.last_seen, now)}</span>
-              {versionNote ? (
-                // An old driver on an offline panel is old news, not an alarm.
-                <span className={state === "offline" ? "text-(--color-text-faint)" : "text-(--color-amber)"}>
-                  {versionNote}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span
+                  className={`min-w-0 flex-1 truncate text-[15px] ${active ? "font-semibold text-(--color-text)" : "font-medium text-(--color-text-muted)"}`}
+                >
+                  {p.name}
                 </span>
+                {i < 9 ? (
+                  <span className="hidden opacity-0 transition-opacity group-hover:opacity-100 can-hover:inline">
+                    <Kbd>{i + 1}</Kbd>
+                  </span>
+                ) : null}
+              </span>
+              <span className="block truncate text-[13px] text-(--color-text-faint)">{detail}</span>
+              {showVersion ? (
+                <span className="block text-[12.5px] text-(--color-amber)">Needs a driver update</span>
               ) : null}
             </span>
           </button>

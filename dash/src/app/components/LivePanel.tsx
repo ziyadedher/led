@@ -4,7 +4,7 @@ import { PaperAirplaneIcon } from "@heroicons/react/20/solid";
 import { useRef, useState } from "react";
 
 import { PixelGlyph } from "./LiveIcons";
-import { EYEBROW_CLASS, FOCUS_RING, Kbd } from "./ui";
+import { FOCUS_RING, Kbd } from "./ui";
 
 import type { PanelIndexRow } from "@/utils/actions";
 import {
@@ -108,7 +108,7 @@ export function LivePanel({
 
   const sheet = variant === "sheet";
   const tile = [
-    "group relative flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-[14px] border transition-[transform,border-color,background-color] duration-150 active:scale-[0.94]",
+    "group relative flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-(--radius-control) border transition-[transform,border-color,background-color] duration-150 active:scale-[0.94]",
     sheet ? "min-h-[84px] p-2" : "min-h-[52px] p-1.5",
     FOCUS_RING,
   ].join(" ");
@@ -123,8 +123,8 @@ export function LivePanel({
       className={`outline-none ${sheet ? "space-y-4 pb-2" : "space-y-3"}`}
     >
       <div className="flex items-center justify-between gap-3">
-        <p className={EYEBROW_CLASS}>
-          React on <span className="text-(--color-text-muted) normal-case">{targetName}</span>
+        <p className="text-[14px] text-(--color-text-dim)">
+          React on <span className="text-(--color-text)">{targetName}</span>
         </p>
         {panels.length > 1 ? (
           <button
@@ -163,7 +163,7 @@ export function LivePanel({
                 tile,
                 lit
                   ? "border-(--color-accent)/70 bg-(--color-accent)/12"
-                  : "border-(--color-border) bg-(--color-surface)/70 hover:border-(--color-border-strong) hover:bg-(--color-surface-2)",
+                  : "border-transparent hover:bg-(--color-surface-2)",
               ].join(" ")}
             >
               <span
@@ -197,7 +197,7 @@ export function LivePanel({
           aria-label={`Doodle live on ${panel.name}`}
           aria-keyshortcuts={sheet ? undefined : "d"}
           title={sheet ? undefined : "Doodle (D)"}
-          className={`${tile} border-dashed border-(--color-accent)/45 bg-(--color-accent)/6 hover:border-(--color-accent)/80`}
+          className={`${tile} border-transparent hover:bg-(--color-surface-2)`}
         >
           <span className="grid place-items-center rounded-[8px] bg-black/70 p-1.5 shadow-[inset_0_1px_6px_rgb(0_0_0/0.8)]">
             <PixelGlyph kind="doodle" className={sheet ? "h-8 w-8" : "h-6 w-6"} />
@@ -246,12 +246,7 @@ export function LivePanel({
           Reactions play for a few seconds over whatever is showing, then get out of the way.
           Nothing is saved.
         </p>
-      ) : (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-(--color-text-faint)">
-          <Kbd>R</Kbd> to focus, then <Kbd>1</Kbd>–<Kbd>7</Kbd> to send · <Kbd>D</Kbd> doodle ·
-          plays over the scene, nothing is saved
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -23,58 +23,56 @@ export function AppHeader({
 }) {
   const { data } = panels.get.useSWR();
   const now = useNow(5_000);
-  const { online, total } = useMemo(() => {
-    const rows = data ?? [];
-    return {
-      online: rows.filter((r) => !isOffline(r.last_seen, now)).length,
-      total: rows.length,
-    };
-  }, [data, now]);
-
+  const rows = useMemo(() => data ?? [], [data]);
+  const online = rows.filter((r) => !isOffline(r.last_seen, now)).length;
   return (
-    <header className="pt-safe z-30 border-b border-(--color-border)/70 bg-(--color-bg)/85 backdrop-blur-xl">
+    <header className="pt-safe z-30 border-b border-(--color-hairline) bg-(--color-bg)/90 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-3 px-4 lg:px-6">
-        <h1 className="flex min-w-0 items-center gap-2.5">
-          <span
-            aria-hidden
-            className="grid h-7 w-7 shrink-0 grid-cols-3 gap-[2px] rounded-[7px] border border-(--color-border-strong) bg-black p-[5px]"
-          >
-            {[1, 0, 1, 0, 1, 0, 1, 1, 1].map((on, i) => (
-              <span
-                key={i}
-                className={`rounded-full ${on ? "bg-(--color-accent) shadow-[0_0_4px_var(--color-accent)]" : "bg-white/10"}`}
-              />
-            ))}
-          </span>
-          <span
-            className="truncate font-display text-[24px] leading-none font-black tracking-[0.02em] text-(--color-accent)"
-            style={{ textShadow: "0 0 14px var(--color-accent-fade)" }}
-          >
+        {/* Wordmark, then the fleet itself: one LED per panel, lit when
+            that panel is online. The logo is the status. */}
+        <h1 className="flex min-w-0 items-baseline gap-3">
+          <span className="truncate font-display text-[16px] leading-none font-semibold text-(--color-text)">
             ziyad&apos;s leds
           </span>
+          {rows.length > 0 ? (
+            <span
+              className="flex items-center gap-[5px] self-center"
+              role="img"
+              aria-label={`${online} of ${rows.length} panels online`}
+              title={`${online} of ${rows.length} panels online`}
+            >
+              {rows.map((r) =>
+                isOffline(r.last_seen, now) ? (
+                  <span key={r.id} className="h-[7px] w-[7px] rounded-full border border-(--color-border-strong)" />
+                ) : (
+                  <span
+                    key={r.id}
+                    className="h-[7px] w-[7px] rounded-full bg-(--color-accent) shadow-[0_0_6px_var(--color-accent)]"
+                  />
+                ),
+              )}
+            </span>
+          ) : null}
         </h1>
 
         <span className="flex-1" />
 
-        {total > 0 ? (
-          <span className="hidden text-[13px] text-(--color-text-dim) sm:inline">
-            <span className={online === total ? "text-(--color-text)" : "text-(--color-amber)"}>
-              {online}/{total}
-            </span>{" "}
-            panels online
+        {/* Only speak up when the live connection isn't healthy. */}
+        {realtimeStatus === "live" ? (
+          <span className="sr-only">
+            <LiveDot status={realtimeStatus} compact />
           </span>
-        ) : null}
-
-        <span aria-hidden className="hidden h-5 w-px bg-(--color-border) sm:block" />
-        <LiveDot status={realtimeStatus} compact={false} />
+        ) : (
+          <LiveDot status={realtimeStatus} compact={false} />
+        )}
 
         <button
           type="button"
           onClick={onShowShortcuts}
           aria-label="Keyboard shortcuts"
-          className={`hidden h-8 w-8 items-center justify-center rounded-full border border-(--color-border) font-mono text-[13px] text-(--color-text-dim) hover:border-(--color-border-strong) hover:text-(--color-text) lg:flex ${FOCUS_RING}`}
+          className={`hidden h-8 items-center rounded-(--radius-control) px-2 text-[13px] text-(--color-text-faint) hover:text-(--color-text) lg:flex ${FOCUS_RING}`}
         >
-          ?
+          Shortcuts
         </button>
       </div>
     </header>

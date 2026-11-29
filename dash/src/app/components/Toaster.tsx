@@ -15,10 +15,9 @@ import { dismissToast, useToasts } from "@/utils/toast";
 
 /**
  * Toast stack. Two live regions: polite for confirmations, assertive
- * (role=alert) for failures. Under the header on phones, so it never
- * covers the dock, its pop-overs or the field being typed in; on desktop
- * it lives at the foot of the fleet column, which has free space, instead
- * of over the reactions bar.
+ * (role=alert) for failures. Just under the header on every screen:
+ * clear of the phone dock, its pop-overs and the field being typed in,
+ * and wide enough on desktop to read in one line.
  *
  * Portaled to a direct child of <body>, above dialogs: a Headless UI
  * Dialog marks the page tree inert and stacks over it, which hid
@@ -41,7 +40,7 @@ export function Toaster() {
   if (!mounted) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 top-[calc(64px+env(safe-area-inset-top))] z-[60] flex flex-col items-center gap-2 px-4 lg:top-auto lg:right-auto lg:bottom-6 lg:left-4 lg:w-[256px] lg:items-stretch lg:px-0">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(64px+env(safe-area-inset-top))] z-[60] flex flex-col items-center gap-2 px-4">
       <div role="alert" className="contents">
         {errors.map((t) => (
           <ToastCard key={t.id} toast={t} />
@@ -71,7 +70,7 @@ function ToastCard({ toast }: { toast: ReturnType<typeof useToasts>[number] }) {
         ? "text-(--color-phosphor)"
         : "text-(--color-accent)";
   return (
-    <div className="pointer-events-auto flex w-full max-w-md animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-card) border border-(--color-border-strong) bg-(--color-surface-2)/95 py-2 pr-2 pl-3.5 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)] backdrop-blur-md">
+    <div className="pointer-events-auto flex w-full max-w-lg animate-[var(--animate-rise)] items-center gap-3 rounded-(--radius-control) border border-(--color-border) bg-(--color-surface-3)/95 py-2 pr-2 pl-3.5 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.9)] backdrop-blur-md">
       <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone}`} />
       <p className="min-w-0 flex-1 text-[14px] text-(--color-text)">{toast.message}</p>
       {toast.action ? (
