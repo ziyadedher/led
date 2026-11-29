@@ -225,21 +225,21 @@ export function PaintComposer({
 
   return (
     <ComposerShell title="paint" status="64×64 pixel editor" ariaLabel="Paint configuration">
-      {/* Tool row */}
-      <div className="flex flex-wrap items-center gap-2">
-        <ToolGroup
-          tool={tool}
-          onChange={(t) => {
-            setTool(t);
-            if (t === "brush") rememberColor(color);
-          }}
-        />
-        <span aria-hidden className="flex-1" />
+      {/* Tools on one full-width row, history actions on the next: the
+          inspector column is too narrow for both without ragged wrapping. */}
+      <ToolGroup
+        tool={tool}
+        onChange={(t) => {
+          setTool(t);
+          if (t === "brush") rememberColor(color);
+        }}
+      />
+      <div className="flex items-center justify-end gap-2">
         <SmallButton onClick={undo} disabled={undoLen === 0}>
-          undo
+          Undo
         </SmallButton>
         <SmallButton onClick={redo} disabled={redoLen === 0}>
-          redo
+          Redo
         </SmallButton>
         <SmallButton
           onClick={handleClearTap}
@@ -249,7 +249,7 @@ export function PaintComposer({
           variant="danger"
           armed={clearArmed}
         >
-          {clearArmed ? "sure?" : "clear"}
+          {clearArmed ? "Sure?" : "Clear"}
         </SmallButton>
       </div>
 
@@ -583,10 +583,10 @@ function ToolGroup({
   onChange: (t: Tool) => void;
 }) {
   const tools: { id: Tool; glyph: string; label: string }[] = [
-    { id: "brush", glyph: "✎", label: "brush" },
-    { id: "fill", glyph: "▣", label: "fill" },
-    { id: "eraser", glyph: "▢", label: "erase" },
-    { id: "eyedrop", glyph: "◉", label: "pick" },
+    { id: "brush", glyph: "✎", label: "Brush" },
+    { id: "fill", glyph: "▣", label: "Fill" },
+    { id: "eraser", glyph: "▢", label: "Erase" },
+    { id: "eyedrop", glyph: "◉", label: "Pick" },
   ];
   // Roving tabindex so the radiogroup honors the radio contract:
   // arrows move + select, one Tab stop for the whole group.
@@ -596,7 +596,7 @@ function ToolGroup({
       role="radiogroup"
       aria-label="Tool"
       onKeyDown={radio.onKeyDown}
-      className="flex flex-wrap items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
+      className="flex w-full items-center gap-1 rounded-(--radius-control) border border-(--color-border) bg-(--color-bg)/60 p-1"
     >
       {tools.map((t, i) => {
         const active = t.id === tool;
@@ -607,7 +607,7 @@ function ToolGroup({
             title={t.label}
             aria-label={t.label}
             className={[
-              "flex min-h-9 items-center gap-1.5 rounded-[7px] px-2.5 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
+              "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2 text-[13px] font-medium transition-colors coarse:min-h-10",
               `${FOCUS_RING} focus-visible:ring-inset`,
               active
                 ? "bg-(--color-accent)/15 text-(--color-accent)"

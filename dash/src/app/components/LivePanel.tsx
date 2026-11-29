@@ -13,7 +13,9 @@ import {
   sendOverlay,
   type OverlayKind,
 } from "@/utils/live";
+import { isOffline } from "@/utils/offline";
 import { pushToast } from "@/utils/toast";
+import { useNow } from "@/utils/useNow";
 
 /** Ignore repeat taps closer than this (a held key / double tap). */
 const COOLDOWN_MS = 450;
@@ -54,6 +56,10 @@ export function LivePanel({
   const [flash, setFlash] = useState<OverlayKind | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  const now = useNow(5_000);
+  // Reactions are fire-and-forget: a panel that's offline right now
+  // will never see them, so say so instead of looking like it worked.
+  const targetOffline = !everywhere && isOffline(panel.last_seen, now);
   const targets = everywhere ? panels : [panel];
   const targetName = everywhere ? `all ${panels.length} panels` : panel.name;
 
@@ -102,8 +108,8 @@ export function LivePanel({
 
   const sheet = variant === "sheet";
   const tile = [
-    "group relative flex flex-col items-center justify-center gap-1.5 rounded-[14px] border transition-[transform,border-color,background-color] duration-150 active:scale-[0.94]",
-    sheet ? "min-h-[84px] p-2" : "min-h-[64px] p-1.5",
+    "group relative flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-[14px] border transition-[transform,border-color,background-color] duration-150 active:scale-[0.94]",
+    sheet ? "min-h-[84px] p-2" : "min-h-[52px] p-1.5",
     FOCUS_RING,
   ].join(" ");
 
@@ -152,6 +158,7 @@ export function LivePanel({
               onClick={() => void send(o.kind)}
               aria-label={`Send ${o.label.toLowerCase()} to ${targetName}`}
               aria-keyshortcuts={sheet ? undefined : o.key}
+              title={sheet ? undefined : `${o.label} (${o.key})`}
               className={[
                 tile,
                 lit
@@ -164,7 +171,16 @@ export function LivePanel({
               >
                 <PixelGlyph kind={o.kind} className={sheet ? "h-8 w-8" : "h-6 w-6"} />
               </span>
-              <span className="text-[11.5px] font-semibold text-(--color-text-muted)">
+              {/* The desktop bar is eight tiles across a narrow column: words
+                  don't fit, so it is icons plus a tooltip (the button keeps
+                  its full aria-label). */}
+              <span
+                className={
+                  sheet
+                    ? "text-[11.5px] font-semibold text-(--color-text-muted)"
+                    : "sr-only"
+                }
+              >
                 {lit ? "Sent" : o.label}
               </span>
               {!sheet ? (
@@ -180,12 +196,13 @@ export function LivePanel({
           onClick={onOpenDoodle}
           aria-label={`Doodle live on ${panel.name}`}
           aria-keyshortcuts={sheet ? undefined : "d"}
+          title={sheet ? undefined : "Doodle (D)"}
           className={`${tile} border-dashed border-(--color-accent)/45 bg-(--color-accent)/6 hover:border-(--color-accent)/80`}
         >
           <span className="grid place-items-center rounded-[8px] bg-black/70 p-1.5 shadow-[inset_0_1px_6px_rgb(0_0_0/0.8)]">
             <PixelGlyph kind="doodle" className={sheet ? "h-8 w-8" : "h-6 w-6"} />
           </span>
-          <span className="text-[11.5px] font-semibold text-(--color-accent)">Doodle</span>
+          <span className={sheet ? "text-[11.5px] font-semibold text-(--color-accent)" : "sr-only"}>Doodle</span>
         </button>
       </div>
 
@@ -220,7 +237,11 @@ export function LivePanel({
         </button>
       </form>
 
-      {sheet ? (
+      {targetOffline ? (
+        <p className="text-[12.5px] text-(--color-amber)">
+          {panel.name} is offline, and reactions only play on panels that are on right now.
+        </p>
+      ) : sheet ? (
         <p className="text-[12.5px] text-(--color-text-faint)">
           Reactions play for a few seconds over whatever is showing, then get out of the way.
           Nothing is saved.

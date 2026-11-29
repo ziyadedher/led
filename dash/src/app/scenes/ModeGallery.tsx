@@ -249,9 +249,9 @@ function ModeCard({
         FOCUS_RING,
       ].join(" ")}
     >
-      <span className="relative block aspect-[4/3] w-full overflow-hidden bg-[#030303]">
+      <span className="relative block aspect-square w-full overflow-hidden bg-[#030303]">
         <span className="absolute inset-0 grid place-items-center">
-          <span className="relative block aspect-square h-[88%]">
+          <span className="relative block aspect-square h-full">
             {poster && poster !== "none" ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

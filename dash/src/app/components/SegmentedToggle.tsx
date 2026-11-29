@@ -88,7 +88,9 @@ export function SegmentedToggle<T extends string>({
             title={o.blurb}
             onClick={() => onChange(o.id)}
             className={[
-              "min-h-8 rounded-[7px] px-3 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
+              // flex-auto: when a long option list wraps, rows fill edge to edge
+              // instead of leaving one ragged orphan.
+              "min-h-8 flex-auto rounded-[7px] px-3 text-[13px] font-medium transition-colors first-letter:uppercase coarse:min-h-10",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--color-accent)",
               active
                 ? "bg-(--color-accent) text-(--color-accent-ink) shadow-[0_0_14px_-4px_var(--color-accent)]"

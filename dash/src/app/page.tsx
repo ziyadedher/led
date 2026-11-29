@@ -162,6 +162,11 @@ export default function Page() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<"settings" | "modes">("settings");
   const [miniPreview, setMiniPreview] = useState(false);
+  // Phones: while a text field in the inspector has focus the on-screen
+  // keyboard takes half the screen, so the sticky preview drops to its
+  // thumbnail and the field stays visible.
+  const [typing, setTyping] = useState(false);
+  const compactPreview = miniPreview || typing;
   const [liveOpen, setLiveOpen] = useState(false);
   const [doodleOpen, setDoodleOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -349,14 +354,14 @@ export default function Page() {
             {activePanel ? (
               <div
                 className={[
-                  "flex items-center gap-4 lg:w-full lg:max-w-[min(100%,calc(100dvh-210px))] lg:flex-col lg:items-stretch lg:gap-5",
-                  miniPreview ? "" : "flex-col",
+                  "flex items-center gap-4 lg:w-full lg:max-w-[min(100%,max(360px,calc(100dvh-440px)))] lg:flex-col lg:items-stretch lg:gap-5",
+                  compactPreview ? "" : "flex-col",
                 ].join(" ")}
               >
                 <div
                   className={[
                     "relative mx-auto shrink-0 transition-[width] duration-300 lg:w-full",
-                    miniPreview ? "w-[132px]" : "w-[min(100%,max(220px,40dvh))]",
+                    compactPreview ? "w-[132px] lg:w-full" : "w-[min(100%,max(220px,40dvh))]",
                   ].join(" ")}
                 >
                   <PreviewStage
@@ -369,11 +374,11 @@ export default function Page() {
                     panel={activePanel}
                     offline={offline}
                     ready={configReady}
-                    compact={miniPreview}
-                    corner={miniPreview ? null : shrinkToggle}
+                    compact={compactPreview}
+                    corner={compactPreview ? null : shrinkToggle}
                   />
                 </div>
-                {miniPreview ? (
+                {compactPreview ? (
                   <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-semibold">{meta.label}</p>
@@ -421,6 +426,14 @@ export default function Page() {
           {/* Inspector. */}
           <section
             aria-label="Inspector"
+            onFocus={(e) => {
+              const el = e.target as HTMLElement;
+              const textual =
+                el instanceof HTMLTextAreaElement ||
+                (el instanceof HTMLInputElement && /^(text|search|number|url|email)$/.test(el.type));
+              if (textual && !window.matchMedia("(min-width: 1024px)").matches) setTyping(true);
+            }}
+            onBlur={() => setTyping(false)}
             className="px-4 pt-4 pb-[calc(96px+env(safe-area-inset-bottom))] lg:overflow-y-auto lg:border-l lg:border-(--color-border)/70 lg:px-6 lg:pt-6 lg:pb-10"
           >
             {activePanel ? (
@@ -508,7 +521,7 @@ export default function Page() {
                   aria-labelledby="inspector-tab-modes"
                   className={inspectorTab === "modes" ? "hidden lg:block" : "hidden"}
                 >
-                  {inspectorTab === "modes" ? gallery({ columns: "grid-cols-2" }) : null}
+                  {inspectorTab === "modes" ? gallery({ columns: "grid-cols-2 xl:grid-cols-3" }) : null}
                 </div>
               </>
             ) : null}

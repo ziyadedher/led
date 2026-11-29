@@ -13,7 +13,7 @@ import { BrightnessControl, SunIcon } from "./BrightnessControl";
 import { FOCUS_RING, Spinner } from "./ui";
 
 import { panels, type PanelIndexRow } from "@/utils/actions";
-import { pushToast, runWrite } from "@/utils/toast";
+import { runWrite } from "@/utils/toast";
 
 /**
  * The physical panel's transport: power, pause and brightness. These
@@ -44,40 +44,21 @@ export function PanelControls({
   const [brightOpen, setBrightOpen] = useState(false);
   const name = panel.name;
 
-  const setOff = async (off: boolean, undoable = true) => {
+  // Power and pause are one-tap toggles whose result is visible on the
+  // button itself, so they only speak up when the write fails (runWrite).
+  const setOff = async (off: boolean) => {
     setBusy("power");
-    const ok = await runWrite(
-      () => panels.setOff.call(panel.id, off),
-      `Couldn't turn ${name} ${off ? "off" : "on"}.`,
-    );
+    await runWrite(() => panels.setOff.call(panel.id, off), `Couldn't turn ${name} ${off ? "off" : "on"}.`);
     setBusy(null);
-    if (ok && undoable) {
-      pushToast(
-        off
-          ? `${name} is off. Its mode and messages are kept.`
-          : `${name} is back on.`,
-        {
-          key: "power",
-          tone: offline ? "info" : "success",
-          action: { label: "Undo", run: () => void setOff(!off, false) },
-        },
-      );
-    }
   };
 
-  const setPaused = async (paused: boolean, undoable = true) => {
+  const setPaused = async (paused: boolean) => {
     setBusy("pause");
-    const ok = await runWrite(
+    await runWrite(
       () => panels.setPaused.call(panel.id, paused),
       `Couldn't ${paused ? "pause" : "resume"} ${name}.`,
     );
     setBusy(null);
-    if (ok && undoable) {
-      pushToast(paused ? `${name} is paused on this frame.` : `${name} is playing again.`, {
-        key: "pause",
-        action: { label: "Undo", run: () => void setPaused(!paused, false) },
-      });
-    }
   };
 
   const powerLabel = panel.is_off ? "Turn on" : "Turn off";

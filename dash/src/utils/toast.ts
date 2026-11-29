@@ -55,7 +55,9 @@ export function pushToast(
     for (const t of toasts) if (keyOf.get(t.id) === opts.key) dismissToast(t.id);
     keyOf.set(id, opts.key);
   }
-  // Cap the stack: three is plenty on a phone.
+  // One confirmation at a time (a newer one supersedes the last); errors
+  // stack, capped at three, so a failure is never pushed off-screen.
+  if (tone !== "error") for (const t of toasts) if (t.tone !== "error") dismissToast(t.id);
   toasts = [...toasts.slice(-2), { id, message, tone, action: opts.action, duration }];
   if (duration > 0) {
     timers.set(

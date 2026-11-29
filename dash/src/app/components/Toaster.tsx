@@ -15,8 +15,10 @@ import { dismissToast, useToasts } from "@/utils/toast";
 
 /**
  * Toast stack. Two live regions: polite for confirmations, assertive
- * (role=alert) for failures. Sits above the mobile dock (which pads
- * for the home indicator) and bottom-centre on desktop.
+ * (role=alert) for failures. Under the header on phones, so it never
+ * covers the dock, its pop-overs or the field being typed in; on desktop
+ * it lives at the foot of the fleet column, which has free space, instead
+ * of over the reactions bar.
  *
  * Portaled to a direct child of <body>, above dialogs: a Headless UI
  * Dialog marks the page tree inert and stacks over it, which hid
@@ -39,7 +41,7 @@ export function Toaster() {
   if (!mounted) return null;
 
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-6">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(64px+env(safe-area-inset-top))] z-[60] flex flex-col items-center gap-2 px-4 lg:top-auto lg:right-auto lg:bottom-6 lg:left-4 lg:w-[256px] lg:items-stretch lg:px-0">
       <div role="alert" className="contents">
         {errors.map((t) => (
           <ToastCard key={t.id} toast={t} />

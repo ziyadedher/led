@@ -120,6 +120,15 @@ html {
   background-color: var(--color-bg);
   -webkit-tap-highlight-color: transparent;
   text-size-adjust: 100%;
+  /* Phones: focus/anchor scrolling keeps targets clear of the header +
+   * (thumbnail) sticky preview above and the transport dock below. */
+  scroll-padding-top: calc(220px + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
+}
+@media (min-width: 1024px) {
+  html {
+    scroll-padding: 0;
+  }
 }
 
 /* The bench: warm graphite with a faint LED-pitch dot grid and a soft

@@ -132,8 +132,8 @@ export function PreviewStage({
             {STATE_LABEL[state]}
           </span>
           {draft ? (
-            <span className="rounded-full border border-dashed border-(--color-accent)/70 bg-black/70 px-2.5 py-1 text-[12px] font-semibold text-(--color-accent) backdrop-blur-md">
-              Draft · not sent
+            <span className="rounded-full border border-dashed border-(--color-accent)/70 bg-black/70 px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap text-(--color-accent) backdrop-blur-md">
+              Draft
             </span>
           ) : null}
           <span className="flex-1" />
@@ -142,13 +142,6 @@ export function PreviewStage({
       )}
       {compact && corner ? (
         <span className="absolute -top-1 -right-1 z-20">{corner}</span>
-      ) : null}
-      {offline && !compact && !caption ? (
-        <p className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-4 text-center text-[12px] text-(--color-text-dim) sm:p-5">
-          <span className="rounded-full bg-black/75 px-2.5 py-1 backdrop-blur-md">
-            {`Showing what ${panel.name} will display when it's back`}
-          </span>
-        </p>
       ) : null}
     </div>
   );

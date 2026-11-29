@@ -225,7 +225,7 @@ export function PanelSwitcher({
               <span
                 className={
                   state === "offline"
-                    ? "text-(--color-danger)"
+                    ? "text-(--color-text-dim)"
                     : state === "paused"
                       ? "text-(--color-amber)"
                       : ""
@@ -239,7 +239,8 @@ export function PanelSwitcher({
             <span className="flex flex-col pl-[18px] font-mono text-[11px] whitespace-nowrap text-(--color-text-faint)">
               <span>seen {relativeTime(p.last_seen, now)}</span>
               {versionNote ? (
-                <span className={versionStates[i] === "stale" ? "text-(--color-danger)" : "text-(--color-amber)"}>
+                // An old driver on an offline panel is old news, not an alarm.
+                <span className={state === "offline" ? "text-(--color-text-faint)" : "text-(--color-amber)"}>
                   {versionNote}
                 </span>
               ) : null}

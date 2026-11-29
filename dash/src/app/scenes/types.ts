@@ -775,7 +775,7 @@ export const MODES: ModeMeta[] = [
   { id: "shapes", label: "3D shapes", blurb: "Spinning wireframe cubes and friends", category: "ambient", keywords: "cube wireframe 3d torus hypercube" },
   { id: "life", label: "Game of Life", blurb: "Conway's cells being born and dying", category: "lab", keywords: "conway cellular automaton" },
   { id: "physarum", label: "Slime mould", blurb: "Glowing vein networks that grow", category: "lab", keywords: "physarum veins network organic" },
-  { id: "rd", label: "Reaction", blurb: "Coral and fingerprint patterns forming", category: "lab", keywords: "reaction diffusion gray scott coral turing" },
+  { id: "rd", label: "Turing patterns", blurb: "Coral and fingerprint patterns forming", category: "lab", keywords: "reaction diffusion gray scott coral turing" },
   { id: "fluid", label: "Fluid", blurb: "Two colours of ink swirling in water", category: "lab", keywords: "ink smoke swirl" },
   { id: "sand", label: "Sand", blurb: "Falling grains piling up like an hourglass", category: "lab", keywords: "hourglass grains particles" },
   { id: "swarm", label: "Swarm", blurb: "A flock of birds leaving light trails", category: "lab", keywords: "boids flock birds" },

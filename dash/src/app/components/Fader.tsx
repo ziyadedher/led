@@ -45,12 +45,9 @@ export function Fader({
         </span>
       </div>
 
-      <div className="flex items-center gap-3">
-        {endpoints ? (
-          <span className="w-12 shrink-0 text-[12px] text-(--color-text-faint) first-letter:uppercase">
-            {endpoints[0]}
-          </span>
-        ) : null}
+      {/* Endpoint words sit under the track, so long ones ("hyperspace",
+          "murmuration") never squeeze the slider or overflow the card. */}
+      <div>
         <input
           type="range"
           min={min}
@@ -59,15 +56,16 @@ export function Fader({
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="fader min-w-0 flex-1"
+          className="fader w-full"
           style={{ ["--fader-pos" as string]: `${pct}%` } as React.CSSProperties}
           aria-label={ariaLabel ?? label}
           aria-valuetext={format(value)}
         />
         {endpoints ? (
-          <span className="w-12 shrink-0 text-right text-[12px] text-(--color-text-faint) first-letter:uppercase">
-            {endpoints[1]}
-          </span>
+          <div aria-hidden className="mt-0.5 flex justify-between gap-3 text-[12px] text-(--color-text-faint)">
+            <span className="truncate">{capitalize(endpoints[0])}</span>
+            <span className="truncate text-right">{capitalize(endpoints[1])}</span>
+          </div>
         ) : null}
       </div>
 
@@ -99,3 +97,5 @@ export function Fader({
     </div>
   );
 }
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
