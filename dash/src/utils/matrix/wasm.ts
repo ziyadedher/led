@@ -1,0 +1,63 @@
+/**
+ * Single shared loader for the display-core WASM renderer, with an
+ * up-front capability check so browsers without WebAssembly (iOS
+ * Lockdown Mode, JIT-disabled enterprise policies, CSPs without
+ * wasm-unsafe-eval) go straight to the JS fallback instead of fetching
+ * ~135 KB and failing.
+ *
+ * Append `?nowasm` to the URL to force the fallback path (handy for
+ * testing the degraded experience on a normal browser).
+ */
+
+export const COLS = 64;
+export const ROWS = 64;
+
+/** Minimal type for what we use from the wasm module. */
+export type WasmRenderer = {
+  setSceneJson(json: string): void;
+  tick(nowMs: number): Uint8Array;
+  free(): void;
+};
+type WasmModule = { Renderer: new (w: number, h: number) => WasmRenderer };
+
+// Smallest valid module: magic + version.
+const MINIMAL_MODULE = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+
+let supported: boolean | null = null;
+
+export function wasmSupported(): boolean {
+  if (supported !== null) return supported;
+  if (typeof window === "undefined") return true; // SSR: assume yes; client re-checks.
+  try {
+    if (new URLSearchParams(window.location.search).has("nowasm")) {
+      supported = false;
+      return supported;
+    }
+    supported =
+      typeof WebAssembly === "object" &&
+      typeof WebAssembly.validate === "function" &&
+      WebAssembly.validate(MINIMAL_MODULE);
+  } catch {
+    supported = false;
+  }
+  return supported;
+}
+
+let loading: Promise<WasmModule | null> | null = null;
+
+/** Resolves to the module, or null when WASM is unsupported / failed. */
+export function loadWasm(): Promise<WasmModule | null> {
+  if (loading) return loading;
+  if (!wasmSupported()) {
+    loading = Promise.resolve(null);
+    return loading;
+  }
+  loading = import("wasm-sim")
+    .then((mod) => mod as unknown as WasmModule)
+    .catch((err) => {
+      console.error("display-core WASM failed to load; using fallback", err);
+      supported = false;
+      return null;
+    });
+  return loading;
+}
