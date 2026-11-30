@@ -3,6 +3,7 @@
 
     uv run case.py            # build, check, export to out/
     uv run case.py --renders  # also render PNGs to docs/ (needs Blender)
+    uv run case.py --blanks   # printable dummy boards for a test assembly (blanks.py)
 
 Coordinates (mm), standing orientation as seen from the front:
   +x right, +y up, +z toward the viewer. The LED face is near z = 0 and the
@@ -504,6 +505,10 @@ def fit_pass(boards: list, case_parts: dict, near: float = 3.0) -> tuple[float, 
 # --------------------------------------------------------------------- main
 def main():
     OUT.mkdir(exist_ok=True)
+    if "--blanks" in sys.argv:
+        import blanks
+        blanks.build(load_board, controls_simplified, OUT)
+        return
     print("loading boards")
     main_raw, main_t, _ = load_board("controller")
     ctls_raw, ctls_t, _ = load_board("controls")

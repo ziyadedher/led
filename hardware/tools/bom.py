@@ -18,10 +18,13 @@ for fp in b.GetFootprints():
     fields = {f.GetName(): f.GetText() for f in fp.GetFields()}
     lcsc = fields.get("Supplier Part Number", "").strip()
     if not lcsc:
-        if ref.startswith("H"):
-            continue  # mounting holes
-        missing.append(ref)
-    value = fields.get("MPN") or fields.get("Value", "")
+        # No part number: not assembled (test points, mounting holes). Listed so
+        # a part that should have one doesn't go missing silently.
+        if not ref.startswith("H"):
+            missing.append(ref)
+        continue
+    # ASCII only: JLCPCB reads the CSV as GBK, so "Ω" turns into "惟".
+    value = (fields.get("MPN") or fields.get("Value", "")).replace("Ω", "").replace("µ", "u")
     groups[(value, str(fp.GetFPID().GetLibItemName()), lcsc)].append(ref)
 with open(out, "w", newline="") as f:
     w = csv.writer(f)
@@ -29,4 +32,4 @@ with open(out, "w", newline="") as f:
     natural = lambda r: (re.sub(r"\d+", "", r), int(re.sub(r"\D+", "", r) or 0))
     for (value, footprint, lcsc), refs in sorted(groups.items(), key=lambda kv: min(map(natural, kv[1]))):
         w.writerow([value, ",".join(sorted(refs, key=natural)), footprint, lcsc])
-print(f"BOM: {sum(map(len, groups.values()))} parts" + (f"; no LCSC part for {', '.join(sorted(missing))}" if missing else ""))
+print(f"BOM: {sum(map(len, groups.values()))} parts" + (f"; not assembled (no LCSC part): {', '.join(sorted(missing))}" if missing else ""))

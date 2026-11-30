@@ -79,6 +79,19 @@ const res = (name: string, resistance: string, lcsc: string, a: string, b: strin
 const R10K = "C25744", R5K1 = "C25905", R1K = "C11702"
 const C100N = "C1525", C1U = "C52923", C10U = "C15850", C22U = "C45783"
 
+// Bring-up test points: [name, net, x, y, silkscreen label]. Left out of assembly.
+const TEST_POINTS: [string, string, number, number, string][] = [
+  ["TP1", "net.GND", -10, -6, "GND"],
+  ["TP2", "net.V5", -6, -6, "5V"],
+  ["TP3", "net.VBUS", -2, -6, "VBUS"],
+  ["TP4", "net.V3_3", 2, -6, "3V3"],
+  ["TP5", "net.GND", 6, -6, "GND"],
+  ["TP6", `U4.A${SHIFT.CLK[1]}`, -6, -12, "CLK"],
+  ["TP7", `U4.A${SHIFT.LAT[1]}`, -2, -12, "LAT"],
+  ["TP8", `U4.A${SHIFT.OE[1]}`, 2, -12, "OE"],
+  ["TP9", "net.EN", 6, -12, "EN"],
+]
+
 export default () => (
   <board
     width="70mm" height="60mm" layers={2} routeRemaining={false}
@@ -236,6 +249,20 @@ export default () => (
     {res("R14", "10k", R10K, "net.V3_3", "net.TOGGLE", 26, 4)}
     {cap("C8", "100nF", C100N, "net.ENC_A", "net.GND", 26, 1.5)}
     {cap("C10", "100nF", C100N, "net.ENC_B", "net.GND", 26, -0.5)}
+
+    {/* ---------------- Test points ---------------- */}
+    {/* Bare 1.5 mm pads for bring-up probing (not assembled), on the BOTTOM side: that's the
+        side facing the panel, so lifting the shell off the frame exposes them, and the bottom
+        is less crowded to route. Under the area between the USB-C port and the shifters, close
+        to the nets they tap. Two rows 6 mm apart; GND at both ends of the power row, so a
+        probe pair spans GND and any rail. */}
+    {TEST_POINTS.map(([name, net, x, y, label]) => (
+      <>
+        <testpoint name={name} footprintVariant="pad" padShape="circle" padDiameter="1.5mm" layer="bottom" pcbX={x} pcbY={y} />
+        <trace from={`${name}.pin1`} to={net} />
+        <silkscreentext text={label} layer="bottom" pcbX={x} pcbY={y - 1.9} fontSize="0.8mm" />
+      </>
+    ))}
 
   </board>
 )

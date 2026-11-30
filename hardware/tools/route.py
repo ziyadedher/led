@@ -63,6 +63,14 @@ ds.m_NetSettings.SetNetclass("Vbus", vbus)
 ds.m_NetSettings.SetNetclassPatternAssignment("VBUS", "Vbus")
 b.SynchronizeNetsAndNetClasses(True)
 work = pcb.parent
+# Test points: tscircuit gives them a round paste-only pad, which KiCad's
+# Specctra export turns into a keepout over the copper pad, so nothing could
+# route to it. Test pads take no paste anyway: drop it.
+for fp in b.GetFootprints():
+    if "test_point" in str(fp.GetFPID().GetLibItemName()):
+        for pad in list(fp.Pads()):
+            if not pad.IsOnCopperLayer():
+                fp.Delete(pad)
 n, failed = fanout(b)
 print(f"GND fanout: {n} vias" + (f"; no room for {', '.join(failed)}" if failed else ""))
 pcbnew.ExportSpecctraDSN(b, str(work / "board.dsn"))

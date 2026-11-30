@@ -35,13 +35,16 @@ grep -E "Found" out/drc.rpt
 grep -E "^\[" out/drc.rpt | sed 's/\].*/]/' | sort | uniq -c | sort -rn
 
 rm -rf out/fab
-IGNORE=()
-[ -n "$HAND" ] && IGNORE=(--ignore "${HAND// /,}")
-kikit fab jlcpcb --no-drc --assembly --schematic out/kicad/index.circuit.kicad_sch \
-  "${IGNORE[@]}" "$B" out/fab >/dev/null 2>out/fab.log || { cat out/fab.log; exit 1; }
-# kikit's BOM comes from the schematic, which lacks supplier part numbers.
+# Gerbers from kikit; BOM and CPL from the board's own part numbers (kikit's
+# assembly files come from the schematic, which lacks supplier part numbers,
+# and its --ignore crashes pcbnew's plotter on some designators).
+# kikit occasionally segfaults inside pcbnew's SWIG plotter; one retry clears it.
+fab() { kikit fab jlcpcb --no-drc --no-assembly "$B" out/fab >/dev/null 2>out/fab.log; }
+fab || { echo "kikit failed, retrying once"; rm -rf out/fab; fab; } || { cat out/fab.log; exit 1; }
 # shellcheck disable=SC2086
 PY "$TOOLS/bom.py" "$B" out/fab/bom.csv $HAND
+# shellcheck disable=SC2086
+PY "$TOOLS/cpl.py" "$B" out/fab/pos.csv $HAND
 echo "fab: $(ls out/fab | tr '\n' ' ')"
 kicad-cli pcb export step --subst-models -f -o out/board.step "$B" >/dev/null 2>&1 \
   && echo "step: out/board.step" || echo "warning: STEP export failed"

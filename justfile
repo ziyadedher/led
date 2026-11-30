@@ -51,7 +51,8 @@ hw-panel:
 # Build the case (hardware/case): STLs and an assembly STEP in
 # hardware/case/out, after fit checks against both boards' 3D models (run
 # `just hw-check controller` and `just hw-check controls` first). Pass
-# --renders to refresh hardware/case/docs/*.png (needs Blender).
+# --renders to refresh hardware/case/docs/*.png (needs Blender), or
+# --blanks for printable dummy boards (out/blank-*.stl) to test-assemble.
 # Build and check the 3D-printable case
 case *args:
     cd hardware/case && uv run case.py {{ args }}

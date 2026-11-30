@@ -28,6 +28,11 @@ Both boards are ordered together as one panel (`hardware/panel`).
   controls board (3V3, GND, encoder A/B, encoder push, toggle), with the
   pull-up resistors and the encoder's debounce capacitors.
 - **Status LED:** LED1, red (KT-0603R, C2286, a JLCPCB Basic part).
+- **Test pads:** TP1–TP9, bare 1.5 mm pads on the bottom (panel-facing)
+  side for bring-up probing: GND, 5V, VBUS, 3V3, GND in one row and the
+  HUB75 CLK, LAT and OE (3.3 V side) and the ESP32's EN in the next, 4 mm
+  apart. Lift the shell off the frame and they face you. Not assembled and
+  no paste.
 - **Board:** 70 × 60 mm, 4 layers (JLCPCB's standard stackup): signals on
   top, a solid GND plane under them on In1, a third signal layer on In2,
   signals and GND pour on the bottom. No copper on any layer near the

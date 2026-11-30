@@ -79,6 +79,38 @@ in place. Import it into OnShape to look around or adjust.
 
 It also prints the tightest gap that isn't a designed contact.
 
+## Test-assembly blanks
+
+```sh
+just case --blanks    # out/blank-controller.stl, out/blank-controls.stl
+```
+
+Printable 1:1 stand-ins for the two boards, made from the boards' own 3D
+models: the real outline and mounting holes at 1.6 mm, plus solid blocks for
+the parts that decide the fit:
+- **controller:** the USB-C receptacle, the HUB75 box header, the panel
+  power terminal and the controls cable connector;
+- **controls:** the cable connector, and the encoder and toggle bodies with
+  their threaded bushings, the encoder's 6 mm shaft and the toggle lever.
+
+Print them flat, board side down, no supports: 0.2 mm layers, 3 walls, 20 %
+infill. The shafts are thin, so print slowly or with a brim if they wobble.
+Then do a full test assembly with the real screws and inserts: the USB-C
+opening, the ribbon header's room, the knob shaft and toggle through the
+side wall, and whether the nuts get enough thread. Rebuild them after any
+board change (`just hw-check …` first).
+
+## Test pads
+
+The controller has nine bare test pads (TP1–TP9: GND, 5V, VBUS, 3V3, GND
+on one row; CLK, LAT, OE, EN on the next) on its **bottom** side, the side
+that faces the panel. Take out the four M3 screws and lift the shell off the
+frame: the controller comes with it, pads facing you, and the ribbon and
+power lead are long enough to lay the shell next to the panel with
+everything still running. So no probe window is needed in the back wall; a
+window wouldn't reach them anyway, since the back wall faces the other side
+of the board.
+
 ## Printing
 
 PLA or PETG. 0.2 mm layers, 4 walls (the 2.4 mm shell walls print solid),
