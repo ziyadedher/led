@@ -1,0 +1,5 @@
+# Xtensa (ESP32-S3) needs Espressif's Rust fork. Install it with
+# `espup install` (https://github.com/esp-rs/espup); it registers the
+# toolchain under the name `esp`.
+[toolchain]
+channel = "esp"

@@ -1,0 +1,89 @@
+# ESP32-S3 firmware CI.
+#
+# host:   fw-core + display-core unit/property tests and clippy on x86.
+#         Everything that isn't register poking lives in fw-core, so
+#         this is where the real coverage is.
+# xtensa: display-core + fw-core type-check for xtensa-esp32s3-espidf
+#         (cheap, no ESP-IDF needed), then a full firmware build against
+#         ESP-IDF with the image size reported and the .bin uploaded.
+#         The build bakes in no secrets: without SUPABASE_URL it's the
+#         offline bring-up image. ~/.espressif (ESP-IDF + tools, ~4 GB)
+#         and the cargo targets are cached; a cold run takes ~15 min.
+
+name: firmware
+
+on:
+  pull_request:
+    paths:
+      - "crates/fw-core/**"
+      - "crates/display-core/**"
+      - "firmware/**"
+      - "Cargo.lock"
+      - ".github/workflows/firmware.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/fw-core/**"
+      - "crates/display-core/**"
+      - "firmware/**"
+      - "Cargo.lock"
+      - ".github/workflows/firmware.yml"
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: tests (fw-core, display-core)
+        run: cargo test -p fw-core -p display-core
+      - name: clippy (fw-core)
+        run: cargo clippy -p fw-core --all-targets --no-deps -- -D warnings
+
+  xtensa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          # espup queries the GitHub API; anonymous calls get rate limited.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          default: false
+          buildtargets: esp32s3
+          ldproxy: true
+          # Same Xtensa Rust release the firmware is developed with.
+          version: "1.88.0.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            firmware -> target
+          cache-all-crates: true
+      - name: cache ESP-IDF
+        uses: actions/cache@v4
+        with:
+          path: ~/.espressif
+          key: espidf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml', 'firmware/Cargo.lock', 'firmware/sdkconfig.defaults') }}
+          restore-keys: espidf-${{ runner.os }}-
+      - name: display-core + fw-core compile for the ESP32-S3
+        run: cargo +esp check -p display-core -p fw-core --target xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort
+      - name: build firmware
+        working-directory: firmware
+        run: cargo +esp build --release
+      - name: image size
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          cargo +stable install espflash --locked --version ^4 --quiet
+          espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv \
+            target/xtensa-esp32s3-espidf/release/led-firmware target/led-firmware.bin
+          size=$(stat -c %s target/led-firmware.bin)
+          echo "led-firmware.bin: $size bytes of a 6291456-byte OTA slot" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: led-firmware-offline
+          path: firmware/target/led-firmware.bin

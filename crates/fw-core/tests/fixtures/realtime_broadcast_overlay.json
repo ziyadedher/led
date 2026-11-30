@@ -1,0 +1,18 @@
+{
+ "ref": null,
+ "event": "broadcast",
+ "topic": "realtime:driver:5b1f1c2e-9a43-4d55-8f0e-3c2b7f6a9d10",
+ "payload": {
+  "type": "broadcast",
+  "event": "overlay",
+  "payload": {
+   "kind": "hearts",
+   "color": {
+    "r": 255,
+    "g": 60,
+    "b": 120
+   },
+   "seed": 7
+  }
+ }
+}
