@@ -48,10 +48,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          # espup queries the GitHub API; anonymous calls get rate limited.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           default: false
           buildtargets: esp32s3
           ldproxy: true
+          # Same Xtensa Rust release the firmware is developed with.
+          version: "1.88.0.0"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |

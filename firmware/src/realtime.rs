@@ -65,7 +65,7 @@ fn session(
         crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
         disable_auto_reconnect: true,
         buffer_size: 4096,
-        task_stack: 6144,
+        task_stack: 8192,
         network_timeout_ms: Duration::from_secs(20),
         ..Default::default()
     };

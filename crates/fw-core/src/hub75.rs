@@ -342,12 +342,26 @@ impl Encoder {
         }
     }
 
+    /// Same words as [`Plan::control_word`] (the proptests compare the
+    /// result against a reference built from it), computed per slot
+    /// rather than per word: the limiter can change `dim` every frame.
     fn rebuild(&mut self) {
+        let windows: [usize; PLANES] = core::array::from_fn(|p| self.plan.window_len(p, self.dim));
+        let lead = usize::from(self.plan.lead);
         for row in 0..SCAN_ROWS {
             for p in 0..PLANES {
+                let (shown_row, shown_plane) = if p == 0 {
+                    ((row + SCAN_ROWS - 1) % SCAN_ROWS, PLANES - 1)
+                } else {
+                    (row, p - 1)
+                };
+                let addr = (shown_row as u16) << bits::ADDR_SHIFT;
+                let lit = lead..lead + windows[shown_plane];
                 let base = buffer_index(row, p) * ROW_WORDS;
-                for col in 0..ROW_WORDS {
-                    self.template[base + col] = self.plan.control_word(row, p, col, self.dim);
+                for (col, w) in self.template[base..base + ROW_WORDS].iter_mut().enumerate() {
+                    *w = addr
+                        | if lit.contains(&col) { 0 } else { bits::OE_N }
+                        | if col == ROW_WORDS - 1 { bits::LAT } else { 0 };
                 }
             }
         }
@@ -598,6 +612,22 @@ mod tests {
                 let a0 = p.control_word(row, plane, 0, DIM_FULL) & bits::ADDR_MASK;
                 for col in 0..64 {
                     assert_eq!(p.control_word(row, plane, col, DIM_FULL) & bits::ADDR_MASK, a0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn encoder_template_matches_control_word_at_every_dim() {
+        let mut enc = Encoder::new(Plan::DEFAULT, ColorOrder::Rgb);
+        for dim in [0u16, 1, 37, 128, 200, 255, 256] {
+            enc.set_dim(dim);
+            for row in 0..SCAN_ROWS {
+                for p in 0..PLANES {
+                    for col in 0..ROW_WORDS {
+                        let i = buffer_index(row, p) * ROW_WORDS + col;
+                        assert_eq!(enc.template[i], Plan::DEFAULT.control_word(row, p, col, dim));
+                    }
                 }
             }
         }

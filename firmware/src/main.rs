@@ -177,7 +177,7 @@ fn main() -> Result<()> {
     if let Some(pk) = cfg.ota_pubkey {
         let s = shared.clone();
         let url = cfg.manifest_url;
-        spawn(c"ota", Core::Core0, 3, 12 * 1024, move || ota::run_updates(s, url, pk));
+        spawn(c"ota", Core::Core0, 3, 16 * 1024, move || ota::run_updates(s, url, pk));
     } else {
         log::info!("ota: no LED_OTA_PUBKEY compiled in; updates disabled");
     }
