@@ -269,7 +269,7 @@ pub fn plan_pull(held: &Held, probe_last_updated: &str, probe_config: Option<&st
 pub enum Event {
     /// Panel id known (start the Realtime subscription).
     Resolved(String),
-    Downloaded(Download),
+    Downloaded(Box<Download>),
     /// A request failed; sync will retry. For logs / the status LED.
     Failed(String),
     /// A local control write landed.
@@ -677,7 +677,7 @@ impl SyncMachine {
                     config_updated_at: meta.config_updated_at.clone(),
                     has_config: self.held.has_config || config.is_some(),
                 };
-                Some(Event::Downloaded(Download { meta, config, entries }))
+                Some(Event::Downloaded(Box::new(Download { meta, config, entries })))
             }
         }
     }
@@ -867,7 +867,7 @@ mod tests {
         let e = req(m.next(1, WALL));
         assert_eq!(e.url, format!("https://abc.supabase.co/rest/v1/entries?select=data&panel_id=eq.{ID}&order=order.asc"));
         match m.on_response(1, ok(fixture("postgrest_entries.json"))) {
-            Some(Event::Downloaded(d)) => d,
+            Some(Event::Downloaded(d)) => *d,
             other => panic!("expected download, got {other:?}"),
         }
     }

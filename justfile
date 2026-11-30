@@ -99,3 +99,28 @@ tf *args:
     set -euo pipefail
     export TF_VAR_tf_state_passphrase=$(sops --decrypt secrets/admin.sops.json | jq -r '.TF_STATE_PASSPHRASE')
     tofu -chdir=terraform {{ args }}
+
+# ---- ESP32-S3 firmware (firmware/, see firmware/README.md) ----
+
+# Build the firmware. Supabase URL/key come from the env or sops/tofu
+# (like `init`); `panel` is the panels.name it syncs as (also settable
+# during Wi-Fi provisioning). `LED_OFFLINE=1 just fw-build` builds the
+# no-network bring-up image.
+fw-build panel="":
+    scripts/fw.sh build "{{ panel }}"
+
+# Build, flash over USB (DevKitC: the port labelled "USB"), open monitor.
+fw-flash panel="" port="":
+    scripts/fw.sh flash "{{ panel }}" "{{ port }}"
+
+# Host tests for the firmware logic + display-core, clippy, and a check
+# that both crates compile for the ESP32-S3 target.
+fw-test:
+    cargo test -p fw-core -p display-core
+    cargo clippy -p fw-core --all-targets --no-deps -- -D warnings
+    cargo +esp check -p display-core -p fw-core --target xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort
+
+# Build a fleet OTA image + signed manifest into dist/ (needs
+# LED_OTA_PUBKEY and LED_OTA_SIGNING_KEY).
+fw-release:
+    scripts/fw.sh release

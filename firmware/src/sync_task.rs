@@ -47,7 +47,7 @@ pub fn run(shared: Arc<Shared>, cfg: Config, nudge_rx: Receiver<()>, patch_rx: R
                             d.entries.len(),
                             if d.config.is_some() { " (new config)" } else { "" }
                         );
-                        shared.apply_download(d, now_ms());
+                        shared.apply_download(*d, now_ms());
                         *shared.held_last_updated.lock().unwrap() = machine.held_last_updated().to_string();
                         shared.sync_state.store(1, Ordering::Relaxed);
                     }

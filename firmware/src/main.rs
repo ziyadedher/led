@@ -91,7 +91,11 @@ fn main() -> Result<()> {
         .map(|s| (s, stored.password.clone()))
         .or_else(|| cfg.wifi.map(|(s, p)| (s.to_string(), p.to_string())));
     let panel_name = stored.panel.clone().unwrap_or_else(|| cfg.panel.to_string());
-    let online = !cfg.supabase_url.is_empty() && !cfg.anon_key.is_empty() && !panel_name.is_empty();
+    // No Supabase compiled in = the offline bring-up image: no network
+    // at all, the knob walks through test patterns and scenes.
+    let offline = cfg.supabase_url.is_empty() || cfg.anon_key.is_empty();
+    // A fleet image without a panel name must be provisioned first.
+    let online = !offline && !panel_name.is_empty();
 
     let budget = BudgetConfig {
         fallback_ma: cfg.supply_ma,
@@ -116,12 +120,14 @@ fn main() -> Result<()> {
         spawn(c"display", Core::Core1, 20, 24 * 1024, move || display::run(shared, live_rx, dcfg));
     }
 
-    if !online {
+    if offline {
         log::warn!(
-            "offline mode (SUPABASE_URL / SUPABASE_ANON_KEY / panel name missing): \
+            "offline bring-up image (built without SUPABASE_URL / SUPABASE_ANON_KEY): \
              the knob cycles test patterns and scenes locally"
         );
         shared.set_local_mode("test", None);
+    } else if panel_name.is_empty() {
+        log::warn!("no panel name configured; opening the setup portal");
     }
     {
         let shared = shared.clone();
@@ -130,7 +136,7 @@ fn main() -> Result<()> {
             board,
             budget,
             encoder_steps: cfg.encoder_steps,
-            offline: !online,
+            offline,
         };
         spawn(c"controls", Core::Core0, 10, 8 * 1024, move || controls::run(shared, tx, ccfg));
     }
@@ -176,6 +182,12 @@ fn main() -> Result<()> {
         log::info!("ota: no LED_OTA_PUBKEY compiled in; updates disabled");
     }
 
+    if offline {
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    }
+
     // ---- Wi-Fi supervisor (this thread) ----
     let mut wifi = BlockingWifi::wrap(
         EspWifi::new(peripherals.modem, sysloop.clone(), Some(nvs_part))?,
@@ -190,6 +202,7 @@ fn main() -> Result<()> {
 
     loop {
         let want_portal = creds.is_none()
+            || panel_name.is_empty()
             || failures >= STA_TRIES_BEFORE_PORTAL
             || shared.want_setup.swap(false, Ordering::Relaxed)
             || portal.is_some();

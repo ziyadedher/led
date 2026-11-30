@@ -20,13 +20,10 @@ pub const RECONNECT_MS: u64 = 5_000;
 #[must_use]
 pub fn ws_url(supabase_url: &str, anon_key: &str) -> Option<String> {
     let base = supabase_url.trim_end_matches('/');
-    let swapped = if let Some(rest) = base.strip_prefix("https://") {
-        format!("wss://{rest}")
-    } else if let Some(rest) = base.strip_prefix("http://") {
-        format!("ws://{rest}")
-    } else {
-        return None;
-    };
+    let swapped = base
+        .strip_prefix("https://")
+        .map(|rest| format!("wss://{rest}"))
+        .or_else(|| base.strip_prefix("http://").map(|rest| format!("ws://{rest}")))?;
     Some(format!("{swapped}/realtime/v1/websocket?apikey={anon_key}&vsn=1.0.0"))
 }
 

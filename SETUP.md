@@ -36,6 +36,11 @@ End-to-end bring-up of a new LED matrix Pi.
    *No WiFi SSID/PSK in secrets*: those are entered by the user from a phone/laptop on first boot via the captive-portal AP that the Pi brings up. See "First boot" below.
 4. **Workspace builds locally**: `just check`.
 
+> **ESP32-S3 panels** (replacing the Pi): see [firmware/README.md](firmware/README.md)
+> and [docs/esp32-devkit-bringup.md](docs/esp32-devkit-bringup.md). In short:
+> `espup install`, then `just fw-flash panel=<name>`, then provision Wi-Fi from a
+> phone via the panel's setup AP. The rest of this file is the Pi flow.
+
 ## Provisioning a new matrix
 
 One command on your dev machine, then plug-and-power on the Pi.
