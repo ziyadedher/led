@@ -172,6 +172,9 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
     let mut last_led = None;
     let mut gestures = Vec::new();
     let mut offline_mode = 0usize;
+    // Offline image with no knob wired: walk the patterns and scenes on
+    // its own (every 8 s) until the knob is first touched.
+    let mut demo_at = Some(now_ms() + 8_000);
     let mut cc_at = 0u64;
 
     loop {
@@ -185,6 +188,9 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
                 continue;
             }
             if cfg.offline {
+                if !matches!(g, Gesture::Toggle(_)) {
+                    demo_at = None;
+                }
                 offline_gesture(&shared, g, &mut offline_mode);
                 continue;
             }
@@ -225,6 +231,14 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
 
         // The offline bring-up image never connects, so "connecting" would
         // blink forever; show a dim steady cyan instead.
+        if let (true, Some(at)) = (cfg.offline, demo_at) {
+            if now >= at {
+                offline_gesture(&shared, Gesture::ShortPress, &mut offline_mode);
+                log::info!("demo: next pattern/scene ({offline_mode})");
+                demo_at = Some(now + 8_000);
+            }
+        }
+
         let out = if cfg.offline {
             status::Output { level: 40, rgb: [0, 200, 255] }
         } else {
