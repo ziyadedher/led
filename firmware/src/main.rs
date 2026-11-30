@@ -125,7 +125,15 @@ fn main() -> Result<()> {
             "offline bring-up image (built without SUPABASE_URL / SUPABASE_ANON_KEY): \
              the knob cycles test patterns and scenes locally"
         );
-        shared.set_local_mode("test", None);
+        // LED_OFFLINE_HOLD=<pattern> (e.g. Checkerboard) pins one test
+        // pattern instead of cycling, for photos / debugging.
+        match option_env!("LED_OFFLINE_HOLD") {
+            Some(p) if !p.is_empty() => {
+                let raw = format!("{{\"pattern\":\"{p}\"}}");
+                shared.set_local_mode("test", Some(&raw));
+            }
+            _ => shared.set_local_mode("test", None),
+        }
     } else if panel_name.is_empty() {
         log::warn!("no panel name configured; opening the setup portal");
     }

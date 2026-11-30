@@ -18,6 +18,7 @@ const ENV: &[&str] = &[
     "LED_OTA_MANIFEST_URL",
     "LED_WIFI_SSID",
     "LED_WIFI_PASSWORD",
+    "LED_OFFLINE_HOLD",
 ];
 
 fn main() {

@@ -174,7 +174,10 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
     let mut offline_mode = 0usize;
     // Offline image with no knob wired: walk the patterns and scenes on
     // its own (every 8 s) until the knob is first touched.
-    let mut demo_at = Some(now_ms() + 8_000);
+    let mut demo_at = match option_env!("LED_OFFLINE_HOLD") {
+        Some(p) if !p.is_empty() => None,
+        _ => Some(now_ms() + 8_000),
+    };
     let mut cc_at = 0u64;
 
     loop {
