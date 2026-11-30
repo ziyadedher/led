@@ -19,6 +19,9 @@ const ENV: &[&str] = &[
     "LED_WIFI_SSID",
     "LED_WIFI_PASSWORD",
     "LED_OFFLINE_HOLD",
+    "LED_HUB75_INVERT_CLK",
+    "LED_HUB75_INVERT_OE",
+    "LED_FREEZE",
 ];
 
 fn main() {

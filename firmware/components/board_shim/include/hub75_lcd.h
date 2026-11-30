@@ -27,6 +27,10 @@ typedef struct {
     int8_t pclk_gpio;
     // PCLK = 160 MHz / clk_div (e.g. 10 => 16 MHz). 2..=255.
     uint8_t clk_div;
+    // 1 = invert the CLK output (shift on the other PCLK edge).
+    uint8_t invert_clk;
+    // Bitmask of data lines (D0..D15) to invert at the pin.
+    uint16_t invert_data;
 } hub75_lcd_config_t;
 
 // Enable LCD_CAM, route pins, allocate a GDMA TX channel. Call once.

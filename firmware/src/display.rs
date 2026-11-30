@@ -74,6 +74,9 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
     let mut limiter = Limiter::new(cfg.model);
     let mut last_key = None;
     let mut last_load = 0.0f32;
+    // The last picture actually pushed, so an unchanged frame (static
+    // scenes, the clock between ticks) doesn't re-encode or touch DMA.
+    let mut shown: Vec<[u8; 3]> = Vec::new();
     let started = now_ms();
     let mut stats_at = started;
     let mut renders = 0u32;
@@ -117,7 +120,12 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
             render_ms += now_ms() - r0;
             renders += 1;
             last_load = lut.linear_load(&canvas.px);
-            push(&mut hub, &mut enc, &mut limiter, &lut, &canvas, budget, last_load, logic_on_supply);
+            let want_dim = limiter.model.max_dim(budget, last_load).min(DIM_FULL);
+            let frozen = option_env!("LED_FREEZE") == Some("1") && !boot_test && t0.saturating_sub(started) > BOOT_TEST_MS + 500;
+            if !frozen && (canvas.px != shown || limiter.dim() != want_dim) {
+                push(&mut hub, &mut enc, &mut limiter, &lut, &canvas, budget, last_load, logic_on_supply);
+                shown.clone_from(&canvas.px);
+            }
             shared.frames.fetch_add(1, Ordering::Relaxed);
         } else if limiter.dim() != limiter.model.max_dim(budget, last_load).min(DIM_FULL) {
             // Same picture, but the limiter is still releasing (or the

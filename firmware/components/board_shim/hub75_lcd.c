@@ -82,10 +82,10 @@ esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
 
     for (int i = 0; i < 16; i++) {
         if (cfg->data_gpio[i] >= 0) {
-            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, false);
+            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, (cfg->invert_data >> i) & 1);
         }
     }
-    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, false);
+    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, cfg->invert_clk != 0);
 
     gdma_channel_alloc_config_t alloc = {
         .sibling_chan = NULL,

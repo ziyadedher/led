@@ -13,6 +13,8 @@ struct LcdConfig {
     data_gpio: [i8; 16],
     pclk_gpio: i8,
     clk_div: u8,
+    invert_clk: u8,
+    invert_data: u16,
 }
 
 extern "C" {
@@ -62,7 +64,14 @@ impl Hub75 {
             data_gpio: pins.data_lines().map(|g| g.map_or(-1, |g| g as i8)),
             pclk_gpio: pins.clk as i8,
             clk_div,
+            invert_clk: u8::from(matches!(option_env!("LED_HUB75_INVERT_CLK"), Some("1" | "true"))),
+            invert_data: if matches!(option_env!("LED_HUB75_INVERT_OE"), Some("1" | "true")) {
+                fw_core::hub75::bits::OE_N
+            } else {
+                0
+            },
         };
+        log::info!("HUB75 pins: invert CLK {}, inverted data mask {:#06x}", cfg.invert_clk, cfg.invert_data);
         // SAFETY: cfg is a valid LcdConfig for the duration of the call.
         sys::esp!(unsafe { hub75_lcd_init(&cfg) })?;
         let chain = plan.chain();
