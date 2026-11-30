@@ -127,7 +127,7 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
 
         if t0 - stats_at >= 30_000 {
             log::info!(
-                "display: {renders} renders in 30 s (avg {} ms), refresh {} frames, dim {}/256, budget {budget} mA",
+                "display: {renders} renders in 30 s (avg {} ms), {} buffer flips confirmed by DMA, dim {}/256, budget {budget} mA",
                 render_ms / u64::from(renders.max(1)),
                 Hub75::scanned_frames(),
                 limiter.dim(),

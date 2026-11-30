@@ -46,7 +46,7 @@ esp_err_t hub75_lcd_start(int chain);
 // i.e. its buffers may be rewritten. Returns false on timeout.
 bool hub75_lcd_flip(int chain, uint32_t timeout_ms);
 
-// Number of complete frames output so far (EOF interrupts).
+// Number of completed buffer flips so far (each proves GDMA is running).
 uint32_t hub75_lcd_frames(void);
 
 #ifdef __cplusplus

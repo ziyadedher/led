@@ -28,6 +28,7 @@
 #include "soc/gpio_sig_map.h"
 #include "soc/io_mux_reg.h"
 #include "soc/lcd_cam_struct.h"
+#include "soc/gdma_struct.h"
 
 static const char *TAG = "hub75_lcd";
 
@@ -36,27 +37,7 @@ static dma_descriptor_t *s_desc[2];
 static size_t s_len[2];
 static int s_active = -1;
 static volatile uint32_t s_frames;
-static volatile intptr_t s_pending_tail;
-static SemaphoreHandle_t s_flip_done;
-static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-
-static bool IRAM_ATTR on_eof(gdma_channel_handle_t chan, gdma_event_data_t *evt, void *user)
-{
-    (void)chan;
-    (void)user;
-    BaseType_t woken = pdFALSE;
-    portENTER_CRITICAL_ISR(&s_lock);
-    s_frames++;
-    // Only the EOF of the *target* chain's tail proves GDMA followed the
-    // new link: an EOF from the old tail may be late, or the old tail's
-    // next pointer may have been prefetched before we rewrote it.
-    if (s_pending_tail != 0 && evt->tx_eof_desc_addr == s_pending_tail) {
-        s_pending_tail = 0;
-        xSemaphoreGiveFromISR(s_flip_done, &woken);
-    }
-    portEXIT_CRITICAL_ISR(&s_lock);
-    return woken == pdTRUE;
-}
+static int s_chan_id = -1;
 
 static void route_out(int gpio, int signal, bool invert)
 {
@@ -68,8 +49,6 @@ static void route_out(int gpio, int signal, bool invert)
 esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
 {
     ESP_RETURN_ON_FALSE(cfg && cfg->clk_div >= 2, ESP_ERR_INVALID_ARG, TAG, "bad config");
-    s_flip_done = xSemaphoreCreateBinary();
-    ESP_RETURN_ON_FALSE(s_flip_done, ESP_ERR_NO_MEM, TAG, "semaphore");
 
     periph_module_enable(PERIPH_LCD_CAM_MODULE);
     periph_module_reset(PERIPH_LCD_CAM_MODULE);
@@ -125,8 +104,11 @@ esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
         .access_ext_mem = false,
     };
     ESP_RETURN_ON_ERROR(gdma_config_transfer(s_chan, &transfer), TAG, "gdma transfer");
-    gdma_tx_event_callbacks_t cbs = { .on_trans_eof = on_eof };
-    ESP_RETURN_ON_ERROR(gdma_register_tx_event_callbacks(s_chan, &cbs, NULL), TAG, "gdma callbacks");
+    // No EOF interrupt: on real hardware (ESP-IDF 5.5.1, S3) registering
+    // one made the interrupt watchdog's panic path double-fault on CPU0
+    // even with a trivial handler. The flip polls the channel's
+    // "last EOF descriptor" register instead (see hub75_lcd_flip).
+    ESP_RETURN_ON_ERROR(gdma_get_channel_id(s_chan, &s_chan_id), TAG, "gdma channel id");
 
     while (LCD_CAM.lcd_user.lcd_start) {
     }
@@ -181,22 +163,29 @@ bool hub75_lcd_flip(int chain, uint32_t timeout_ms)
     dma_descriptor_t *previous = s_desc[s_active];
     dma_descriptor_t *target_tail = &target[s_len[chain] - 1];
 
-    while (xSemaphoreTake(s_flip_done, 0) == pdTRUE) {
-    }
-    portENTER_CRITICAL(&s_lock);
-    // Restore the target's self-loop before publishing the cross-link
-    // from the old chain's tail.
+    // Restore the target's self-loop, then publish the cross-link from
+    // the old chain's tail.
     __atomic_store_n(&target_tail->next, target, __ATOMIC_RELEASE);
     __atomic_store_n(&previous[s_len[s_active] - 1].next, target, __ATOMIC_RELEASE);
     __sync_synchronize();
-    s_pending_tail = (intptr_t)target_tail;
     s_active = chain;
-    portEXIT_CRITICAL(&s_lock);
 
-    return xSemaphoreTake(s_flip_done, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+    // Only an EOF at the *target* chain's tail proves GDMA followed the
+    // new link (an old-tail EOF may be late, or its next pointer may have
+    // been prefetched before we rewrote it). One frame is ~4 ms.
+    TickType_t start = xTaskGetTickCount();
+    while (GDMA.channel[s_chan_id].out.eof_des_addr != (uint32_t)(uintptr_t)target_tail) {
+        if ((xTaskGetTickCount() - start) > pdMS_TO_TICKS(timeout_ms)) {
+            return false;
+        }
+        vTaskDelay(1);
+    }
+    s_frames++;
+    return true;
 }
 
 uint32_t hub75_lcd_frames(void)
 {
+    // Completed buffer flips (each proves the DMA is running).
     return s_frames;
 }

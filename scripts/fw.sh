@@ -22,7 +22,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 FW="$REPO_ROOT/firmware"
-ELF="$FW/target/xtensa-esp32s3-espidf/release/led-firmware"
+# LED_FLASH=8mb: DevKitC-1 N8 (8 MB embedded flash, no PSRAM). Default is
+# the controller board's ESP32-S3-WROOM-1 N16R8.
+if [ "${LED_FLASH:-16mb}" = 8mb ]; then
+    FLASH=8mb
+    PARTS="$FW/partitions-8mb.csv"
+    export ESP_IDF_SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/sdkconfig.defaults.n8"
+    # Separate target dir so the two sdkconfigs don't thrash one build.
+    export CARGO_TARGET_DIR="$FW/target-n8"
+else
+    FLASH=16mb
+    PARTS="$FW/partitions.csv"
+fi
+ELF="${CARGO_TARGET_DIR:-$FW/target}/xtensa-esp32s3-espidf/release/led-firmware"
+BIN="${CARGO_TARGET_DIR:-$FW/target}/led-firmware.bin"
 
 cmd="${1:-build}"
 panel="${2:-${LED_PANEL:-}}"
@@ -63,15 +76,15 @@ build() {
     setup_secrets
     export LED_PANEL="$panel"
     (cd "$FW" && cargo build --release)
-    espflash save-image --chip esp32s3 --flash-size 16mb --partition-table "$FW/partitions.csv" \
-        "$ELF" "$FW/target/led-firmware.bin" >/dev/null
-    echo "Image: $FW/target/led-firmware.bin ($(stat -c %s "$FW/target/led-firmware.bin") bytes)"
+    espflash save-image --chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" \
+        "$ELF" "$BIN" >/dev/null
+    echo "Image: $BIN ($(stat -c %s "$BIN") bytes)"
 }
 
 # The bootloader esp-idf-sys built with our sdkconfig (rollback enabled);
 # espflash's bundled one doesn't have CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
 bootloader() {
-    find "$FW/target/xtensa-esp32s3-espidf/release/build" -path '*esp-idf-sys-*/out/build/bootloader/bootloader.bin' \
+    find "${CARGO_TARGET_DIR:-$FW/target}/xtensa-esp32s3-espidf/release/build" -path '*esp-idf-sys-*/out/build/bootloader/bootloader.bin' \
         -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-
 }
 
@@ -83,7 +96,7 @@ case "$cmd" in
         build
         bl="$(bootloader)"
         [ -n "$bl" ] || { echo "ERROR: bootloader.bin not found under firmware/target" >&2; exit 1; }
-        args=(--chip esp32s3 --flash-size 16mb --partition-table "$FW/partitions.csv" --bootloader "$bl" --monitor)
+        args=(--chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" --bootloader "$bl" --monitor)
         [ -n "$port" ] && args+=(--port "$port")
         espflash flash "${args[@]}" "$ELF"
         ;;
@@ -97,7 +110,7 @@ case "$cmd" in
         version=$(awk -F\" '/^\[workspace\.package\]/{f=1} f && /^version =/{print $2; exit}' "$REPO_ROOT/Cargo.toml")
         dist="$REPO_ROOT/dist"
         mkdir -p "$dist"
-        cp "$FW/target/led-firmware.bin" "$dist/led-firmware.bin"
+        cp "$BIN" "$dist/led-firmware.bin"
         sha=$(sha256sum "$dist/led-firmware.bin" | cut -d' ' -f1)
         size=$(stat -c %s "$dist/led-firmware.bin")
         url="https://github.com/ziyadedher/led/releases/download/v${version}/led-firmware.bin"

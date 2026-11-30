@@ -27,3 +27,4 @@ dash/supabase/
 
 # Firmware release artefacts (scripts/fw.sh release).
 /dist/
+target-n8/
