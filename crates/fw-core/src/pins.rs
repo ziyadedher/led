@@ -90,12 +90,6 @@ pub struct PinMap {
     /// USB-C CC1/CC2 sense, ADC1 channels (ADC2 is unusable with Wi-Fi).
     pub cc1: u8,
     pub cc2: u8,
-    /// Not used by the firmware yet; listed so the reserved-pin check
-    /// covers the whole board.
-    pub ambient_light: u8,
-    pub i2c_sda: u8,
-    pub i2c_scl: u8,
-    pub accel_int: u8,
 }
 
 /// Controller board rev 0.1 (== the DevKitC jumper prototype for HUB75).
@@ -116,9 +110,6 @@ pub const REV0_1: PinMap = PinMap {
         lat: 12,
         oe: 13,
     },
-    i2c_sda: 47,
-    i2c_scl: 21,
-    ambient_light: 1,
     toggle: 14,
     enc_a: 39,
     enc_b: 42,
@@ -126,7 +117,6 @@ pub const REV0_1: PinMap = PinMap {
     cc1: 2,
     cc2: 10,
     status_led: 38,
-    accel_int: 40,
 };
 
 /// How the status LED is driven.
@@ -190,10 +180,6 @@ impl PinMap {
             ("status_led", self.status_led),
             ("cc1", self.cc1),
             ("cc2", self.cc2),
-            ("ambient_light", self.ambient_light),
-            ("i2c_sda", self.i2c_sda),
-            ("i2c_scl", self.i2c_scl),
-            ("accel_int", self.accel_int),
         ]);
         v
     }
@@ -236,8 +222,8 @@ mod tests {
     }
 
     #[test]
-    fn cc_and_light_sense_are_on_adc1() {
-        for gpio in [REV0_1.cc1, REV0_1.cc2, REV0_1.ambient_light] {
+    fn cc_sense_is_on_adc1() {
+        for gpio in [REV0_1.cc1, REV0_1.cc2] {
             assert!(adc1_channel(gpio).is_some(), "GPIO{gpio} is not ADC1");
         }
         assert_eq!(adc1_channel(2), Some(1));

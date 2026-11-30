@@ -78,7 +78,7 @@ jobs:
         working-directory: firmware
         run: |
           set -euo pipefail
-          cargo install espflash --locked --version ^4 --quiet
+          cargo +stable install espflash --locked --version ^4 --quiet
           espflash save-image --chip esp32s3 --flash-size 16mb --partition-table partitions.csv \
             target/xtensa-esp32s3-espidf/release/led-firmware target/led-firmware.bin
           size=$(stat -c %s target/led-firmware.bin)
