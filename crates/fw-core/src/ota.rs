@@ -20,7 +20,8 @@
 //! itself valid once it has proven it can render and reach Supabase
 //! ([`BootCheck`]), otherwise the bootloader rolls back.
 
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::Signature;
+pub use ed25519_dalek::VerifyingKey;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 

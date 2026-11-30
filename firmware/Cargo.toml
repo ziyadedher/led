@@ -1,0 +1,51 @@
+[package]
+name = "led-firmware"
+version = "0.0.0" # reported version comes from fw-core (lockstep workspace version)
+edition = "2021"
+publish = false
+rust-version = "1.82"
+
+[[bin]]
+name = "led-firmware"
+harness = false
+
+[profile.release]
+opt-level = 3
+debug = true # symbols stay in the ELF only; the flashed image is stripped
+codegen-units = 1
+
+[profile.dev]
+debug = true
+opt-level = "s"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[dependencies]
+esp-idf-svc = { version = "0.54", features = ["experimental"] }
+log = "0.4"
+anyhow = "1"
+fw-core = { path = "../crates/fw-core" }
+display-core = { path = "../crates/display-core" }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[build-dependencies]
+embuild = "0.33"
+
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/board_shim"]
+
+# Supabase Realtime client (enables esp_idf_svc::ws::client).
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_websocket_client", version = "1.4" }
+
+# WS2812 status LED on the DevKitC.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/led_strip", version = "3" }
+
+# Own workspace: the firmware builds for xtensa with build-std, so it
+# stays out of the host workspace in ../Cargo.toml.
+[workspace]

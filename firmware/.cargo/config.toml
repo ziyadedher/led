@@ -1,0 +1,19 @@
+[build]
+target = "xtensa-esp32s3-espidf"
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor --partition-table partitions.csv"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32s3"
+# Pinned ESP-IDF release. The HUB75 shim (components/hub75_lcd) uses the
+# private GDMA API, whose signature changed in IDF 6.0, so bump with care.
+ESP_IDF_VERSION = "v5.5.1"
+# Share one ESP-IDF checkout + toolchain across worktrees and CI caches
+# (~/.espressif) instead of re-downloading ~1 GB into every target dir.
+ESP_IDF_TOOLS_INSTALL_DIR = "global"
