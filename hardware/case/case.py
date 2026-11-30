@@ -50,6 +50,16 @@ DOCS = HERE / "docs"
 PANEL = 128.0            # LED panel width = height
 PANEL_T = 14.0           # panel thickness, face to back (frame allows 14.6)
 PANEL_HOLES = [(sx * 56.0, sy * 45.0) for sx in (-1, 1) for sy in (-1, 1)]  # M3, in the panel back
+# Two plastic locating studs stick out of the panel's back. The user's frame
+# had clearance holes for them; their positions are read from that reference
+# file at build time (see reference_holes()), not typed in here, so the
+# handedness can't be got wrong. Height unknown: the shell keeps a pocket.
+STUD_RADIUS_REF = 1.75   # how the reference models the stud holes (r = 1.75 mm)
+STUD_HOLE_D = 4.0        # frame back-plate hole (reference: 3.5)
+STUD_POCKET_D, STUD_POCKET_DEPTH = 6.0, 6.5   # shell clearance where it would meet the panel back
+REFERENCE_FRAME = Path(__file__).resolve().parent / "reference" / "main-enclosure.step"
+REFERENCE_Z = -14.6      # the reference's front is at z = +14.6; ours at 0
+
 # The panel's back-side parts (HUB75 headers, power connector, capacitors) are
 # in unknown places; keep everything else out of this envelope behind it.
 PANEL_BACK_PARTS_DEPTH = 10.0
@@ -163,10 +173,44 @@ def make_frame() -> Part:
     part = body - pocket - window
     for x, y in PANEL_HOLES:
         part -= Pos(x, y, Z_PLATE_BACK - 1) * Cylinder(1.7, PLATE + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    for x, y in STUDS:   # clearance for the panel's locating studs
+        part -= Pos(x, y, Z_PLATE_BACK - 1) * Cylinder(STUD_HOLE_D / 2, PLATE + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
     # Bed-facing (back) outer edge: chamfer, not fillet.
     back_edges = part.edges().group_by(Axis.Z)[0].filter_by(
         lambda e: max(abs(e.center().X), abs(e.center().Y)) > 60)
     return chamfer(back_edges, 0.6)
+
+
+def small_holes(shape) -> dict[float, list[tuple[float, float]]]:
+    """Axis (x, y) of every small vertical cylinder (r < 2.5 mm) in a shape,
+    grouped by radius."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    ref = shape
+    out: dict[float, list[tuple[float, float]]] = {}
+    for fc in ref.faces():
+        a = BRepAdaptor_Surface(fc.wrapped)
+        if a.GetType() != GeomAbs_Cylinder:
+            continue
+        cyl = a.Cylinder()
+        d = cyl.Axis().Direction()
+        if cyl.Radius() >= 2.5 or abs(abs(d.Z()) - 1) > 1e-6:
+            continue
+        loc = cyl.Axis().Location()
+        xy = (round(loc.X(), 3), round(loc.Y(), 3))
+        out.setdefault(round(cyl.Radius(), 3), [])
+        if xy not in out[round(cyl.Radius(), 3)]:
+            out[round(cyl.Radius(), 3)].append(xy)
+    return out
+
+
+def reference_holes() -> dict[float, list[tuple[float, float]]]:
+    """small_holes() of the user's reference frame (only x, y are used, and its
+    z axis points the same way as ours: towards the panel's face)."""
+    return small_holes(import_step(str(REFERENCE_FRAME)))
+
+
+STUDS = reference_holes().get(STUD_RADIUS_REF, [])
 
 
 # --------------------------------------------------------------------- shell
@@ -175,7 +219,7 @@ class Features:
     usb: tuple[float, float]           # world x, z of the USB-C opening centre
     buttons: list[tuple[float, float, float]]  # world x, y, z of each button top
     standoffs: list[tuple[float, float]]
-    controls: dict                     # name -> world (x, y, z) of shaft/sensor axes
+    controls: dict                     # name -> world (x, y, z) of shaft axes and holes
 
 
 def shell_features(main_parts: dict) -> Features:
@@ -188,7 +232,7 @@ def shell_features(main_parts: dict) -> Features:
         buttons.append((x, y, Z_BOARD_COMP - main_parts[f"{ref}_height"]))
     standoffs = [main_xy(p[h]["x"], p[h]["y"]) for h in ("H1", "H2", "H3")]
     c = CTLS["parts"]
-    controls = {k: controls_xyz(c[k]["x"], c[k]["y"]) for k in ("SW1", "SW2", "Q1", "H1", "H2")}
+    controls = {k: controls_xyz(c[k]["x"], c[k]["y"]) for k in ("SW1", "SW2", "H1", "H2")}
     return Features((usb_x, usb_z), buttons, standoffs, controls)
 
 
@@ -242,7 +286,6 @@ def make_shell(f: Features) -> Part:
         return Pos(xw_out - 1, y, z) * (Rot(0, 90, 0) * Cylinder(d / 2, 1 + depth_cut, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     _, ey, ez = f.controls["SW1"]
     _, ty, tz = f.controls["SW2"]
-    _, qy, qz = f.controls["Q1"]
     # Encoder: the bushing seats on an inner ring that fills the gap down to
     # its bushing base; the wall is thinned from outside so the nut has thread.
     ring_h = CONTROLS_D - ENC_BODY_H
@@ -252,9 +295,6 @@ def make_shell(f: Features) -> Part:
     part -= spotface(ey, ez, 14.0, CONTROLS_WALL_LOCAL["SW1"])
     part -= through(ty, tz, TOGGLE_BUSHING_D + 0.5)
     part -= spotface(ty, tz, 12.0, CONTROLS_WALL_LOCAL["SW2"])
-    # Light sensor window, flared outward.
-    part -= through(qy, qz, 2.5)
-    part -= Pos(xw_out - 0.01, qy, qz) * (Rot(0, 90, 0) * Cylinder(3.0, 1.2, align=(Align.CENTER, Align.CENTER, Align.MIN)))
     # Pillars for the controls board's M3 screws (horizontal inserts).
     for k in ("H1", "H2"):
         _, py, pz = f.controls[k]
@@ -273,6 +313,11 @@ def make_shell(f: Features) -> Part:
         part -= Pos(x, y, Z_BACK_OUT - 1) * Cylinder(4.25, SHELL_BACK + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
         part -= Pos(x, y + 3.5, Z_BACK_OUT - 1) * Box(4.4, 7.0, SHELL_BACK + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
         part -= Pos(x, y + 7.0, Z_BACK_OUT - 1) * Cylinder(2.2, SHELL_BACK + 2, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    # The panel's locating studs poke through the frame plate; keep the shell
+    # clear of them for STUD_POCKET_DEPTH behind the plate (their height is unknown).
+    for x, y in STUDS:
+        part -= Pos(x, y, Z_PLATE_BACK - STUD_POCKET_DEPTH) * Cylinder(
+            STUD_POCKET_D / 2, STUD_POCKET_DEPTH + 0.5, align=(Align.CENTER, Align.CENTER, Align.MIN))
     return part
 
 
@@ -498,6 +543,28 @@ def main():
     check(tog_free >= NUT_T, f"toggle thread past the wall {tog_free:.1f} mm >= nut {NUT_T} mm")
     check(Z_BOARD_BACK + 1.6 <= Z_PANEL_PARTS - 0.5,
           "controller's through-hole leads clear the panel's back-side parts by 0.5 mm")
+
+    # The panel's locating studs: holes exist in the reference, and both our
+    # parts leave them clear (a stud stand-in through the plate and 6 mm back).
+    check(len(STUDS) == 2, f"found the panel's 2 locating-stud holes in the reference ({len(STUDS)})")
+    for x, y in STUDS:
+        stud = Pos(x, y, Z_PLATE_BACK - STUD_POCKET_DEPTH) * Cylinder(
+            1.75, Z_PANEL_BACK - Z_PLATE_BACK + STUD_POCKET_DEPTH, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        for name, part in (("frame", frame), ("shell", shell)):
+            v = overlap(stud, part)
+            check(v < 1e-6, f"stud at ({x:+.1f}, {y:+.1f}) clear of the {name} ({v:.3f} mm3)")
+    # Frame vs. the user's reference: every small hole in the reference is
+    # also in ours, at the same place.
+    ours = [xy for pts in small_holes(frame).values() for xy in pts]
+    for r, pts in sorted(reference_holes().items()):
+        for x, y in pts:
+            if min(abs(x), abs(y)) > PANEL / 2 - 2:
+                continue  # the reference pocket's corner radii, not holes
+            check(any(math.hypot(x - a, y - b) < 0.05 for a, b in ours),
+                  f"reference hole r={r} at ({x:+.1f}, {y:+.1f}) present in the frame")
+    fbb = frame.bounding_box()
+    check(abs(fbb.size.X - OUTER) < 0.01 and abs(fbb.size.Z - (FRAME_DEPTH + PLATE)) < 0.01,
+          f"frame outline {fbb.size.X:.1f} x {fbb.size.Z:.1f} mm (reference 132 x 16.6 + {2 * FIT} fit)")
 
     boards = [("controller", main_board), ("controls", ctls_board),
               ("ribbon plug", Compound(children=[plug])), ("panel", Compound(children=[panel]))]

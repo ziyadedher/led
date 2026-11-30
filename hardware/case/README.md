@@ -24,6 +24,17 @@ everything.
   `reference/main-enclosure.step` that's known to fit. It has 0.3 mm of
   clearance per side and a back plate with a 104 mm window for the parts on
   the panel's back.
+  - Two Ø4 mm holes in the plate clear the panel's two plastic locating
+    studs. Their positions come from the reference file, which had them.
+  - The shell keeps a Ø6 mm, 6.5 mm deep pocket behind each, since the
+    studs' height is unknown.
+  - A frame printed before these holes were added (the first test print)
+    won't seat fully. Drill the two spots out with a 4 mm bit, at
+    (x, y) = (−41.5, +55.5) and (+41.5, −55.5) mm from the centre.
+    - **Seen from the front:** top-left and bottom-right.
+    - **Seen from the back, where you drill:** top-right and bottom-left.
+    - **Position:** each is 24.8 mm in from the frame's outer side edge
+      and 10.8 mm from its outer top or bottom edge.
 - **Shell:** the back box. It carries the controller on three standoffs
   (parts facing the back wall) and the controls board on the left side wall.
   It also has:
@@ -83,7 +94,7 @@ to bridge.
 | 2 | M3 heat-set insert (4.0 mm hole, ≤ 5.5 mm long) + M3 × 5 screw | controls-board pillars |
 | 2 | M3 heat-set insert (4.0 mm hole, ≤ 5.5 mm long) + M3 × 8 screw | feet, into the shell's back wall |
 | 1 | knob for a 6 mm D-shaft, 20 mm shaft | encoder |
-| 1 | JST-SH 8-pin cable, 100 mm, same pin order both ends | controller J5 to controls J1 |
+| 1 | JST-SH 6-pin cable, 100 mm, same pin order both ends | controller J5 to controls J1 |
 | 1 | HUB75 16-way ribbon (comes with the panel) | controller J2 to the panel's IN header |
 | 1 | panel power lead (comes with the panel) | controller J4 to the panel |
 | 1 | USB-C cable and a charger that advertises 3 A at 5 V | |
@@ -95,12 +106,12 @@ The encoder and toggle come with their own nuts and washers.
 1. Press the heat-set inserts into the three standoffs, the two
    controls-board pillars, and the two foot bosses in the back wall (from
    outside).
-2. Fit the controls board to the left wall (left as seen from the front). Encoder, toggle and light sensor
+2. Fit the controls board to the left wall (left as seen from the front). Encoder and toggle
    go through their holes. Screw it to the pillars, then fit the encoder and
    toggle nuts outside.
-3. Plug the 8-pin cable into the controls board. Screw the controller onto
+3. Plug the 6-pin cable into the controls board. Screw the controller onto
    its standoffs, parts facing the back wall, with USB-C in the bottom-wall
-   opening. Then plug in the 8-pin cable and the ribbon (red stripe to
+   opening. Then plug in the 6-pin cable and the ribbon (red stripe to
    pin 1, by the key).
 4. Drop the panel into the frame from the front, LEDs out, turned so its
    "up" is the way you want. Lay it face-down on a cloth.

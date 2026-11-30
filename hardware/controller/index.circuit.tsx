@@ -4,10 +4,9 @@
  * Mounts in the case behind a 64x64 HUB75 panel and drives it from an ESP32-S3
  * through 5V level shifters, over the panel's own 16-way ribbon cable (keyed
  * box header J2), so the board's position doesn't depend on where a given
- * panel puts its input header. An
- * accelerometer lives here (it only needs to be rigid with the panel); the
- * knob, toggle and light sensor are on the controls board on the case's side
- * wall (hardware/controls), reached through one 8-way JST-SH cable (J5).
+ * panel puts its input header. The knob and toggle are on the controls board
+ * on the case's side wall (hardware/controls), reached through one 6-way
+ * JST-SH cable (J5).
  *
  * Power: USB-C only. VBUS feeds the panel (through J4) and the logic; the
  * board reads CC1/CC2 to learn the charger's current limit, and firmware caps
@@ -20,14 +19,12 @@ import { AMS1117_3_3 } from "./imports/AMS1117_3_3"
 import { ESP32_S3_WROOM_1_N16R8 } from "./imports/ESP32_S3_WROOM_1_N16R8"
 import { SN74AHCT245PWR } from "./imports/SN74AHCT245PWR"
 import { USBLC6_2SC6 } from "./imports/USBLC6_2SC6"
-import { LIS3DHTR } from "./imports/LIS3DHTR"
 import { TS_1187A_B_A_B } from "./imports/TS_1187A_B_A_B"
 import { KF301_5_0_2P } from "./imports/KF301_5_0_2P"
 import { SMBJ5_0A } from "./imports/SMBJ5_0A"
 import { SMD1812P300TF_16 } from "./imports/SMD1812P300TF_16"
-import { SM04B_SRSS_TB_LF__SN_ } from "./imports/SM04B_SRSS_TB_LF__SN_"
 import { DC3_2_54_16PAS } from "./imports/DC3_2_54_16PAS"
-import { SM08B_SRSS_TB_LF__SN_ } from "./imports/SM08B_SRSS_TB_LF__SN_"
+import { SM06B_SRSS_TB_LF__SN_ } from "./imports/SM06B_SRSS_TB_LF__SN_"
 import { TYPE_C_31_M_12 } from "./imports/TYPE_C_31_M_12"
 
 // ---- Pin map (single source of truth; the firmware's pin profile must match) ----
@@ -37,10 +34,7 @@ export const GPIO = {
     A: "IO17", B: "IO18", C: "IO8", D: "IO9", E: "IO48",
     CLK: "IO11", LAT: "IO12", OE: "IO13",
   },
-  i2cSda: "IO47",
-  i2cScl: "IO21",
   // Controls board (via J5). Pull-ups and debounce caps live on this board.
-  ambientLight: "IO1", // ADC1_CH0: the light sensor's analog output
   toggle: "IO14",
   encA: "IO39",
   encB: "IO42",
@@ -51,7 +45,7 @@ export const GPIO = {
   cc1: "IO2", // ADC1_CH1
   cc2: "IO10", // ADC1_CH9
   statusLed: "IO38",
-  accelInt: "IO40",
+  // Free for later: IO1, IO3 (strapping), IO21, IO40, IO47.
 } as const
 
 type HubSig = keyof typeof GPIO.hub75
@@ -82,7 +76,7 @@ const res = (name: string, resistance: string, lcsc: string, a: string, b: strin
   </>
 )
 // JLCPCB basic-part numbers for passives.
-const R10K = "C25744", R5K1 = "C25905", R4K7 = "C25900", R1K = "C11702", R20K = "C25765"
+const R10K = "C25744", R5K1 = "C25905", R1K = "C11702"
 const C100N = "C1525", C1U = "C52923", C10U = "C15850", C22U = "C45783"
 
 export default () => (
@@ -177,8 +171,8 @@ export default () => (
     {/* Diagonal pins (A, D) are always on opposite contacts whichever pairs are joined inside. */}
     <trace from="SW2.A" to="net.BOOT" />
     <trace from="SW2.D" to="net.GND" />
-    {/* C72043: KT-0603G green (JLC basic). Check the cathode mark against the CPL preview at order time. */}
-    <led name="LED1" color="green" footprint="0603" supplierPartNumbers={{ jlcpcb: ["C72043"] }} pcbX={8} pcbY={-2} />
+    {/* C2286: KT-0603R red (JLC Basic). Check the cathode mark against the CPL preview at order time. */}
+    <led name="LED1" color="red" footprint="0603" supplierPartNumbers={{ jlcpcb: ["C2286"] }} pcbX={8} pcbY={-2} />
     {res("R7", "1k", R1K, `U2.${GPIO.statusLed}`, "LED1.anode", 5, -2)}
     <trace from="LED1.cathode" to="net.GND" />
 
@@ -217,44 +211,23 @@ export default () => (
         shifter would pass that through. Pull OE high on the 3.3V input side instead. */}
     {res("R8", "10k", R10K, `U4.A${SHIFT.OE[1]}`, "net.V3_3", 3, 0, 90)}
 
-    {/* ---------------- Controls & sensors ---------------- */}
-    {res("R9", "4.7k", R4K7, "net.V3_3", "net.SDA", -6, -6)}
-    {res("R10", "4.7k", R4K7, "net.V3_3", "net.SCL", -6, -8)}
-    <trace from={`U2.${GPIO.i2cSda}`} to="net.SDA" />
-    <trace from={`U2.${GPIO.i2cScl}`} to="net.SCL" />
-
-    {/* LIS3DH accelerometer (I2C addr 0x18): tilt-reactive sims. */}
-    <LIS3DHTR name="U7" pcbX={-14} pcbY={-20} />
-    <trace from="U7.VDD" to="net.V3_3" />
-    <trace from="U7.VDD_IO" to="net.V3_3" />
-    <trace from="U7.CS" to="net.V3_3" />
-    <trace from="U7.GND1" to="net.GND" />
-    <trace from="U7.GND2" to="net.GND" />
-    <trace from="U7.RES" to="net.GND" />
-    <trace from="U7.SA0" to="net.GND" />
-    <trace from="U7.SCL" to="net.SCL" />
-    <trace from="U7.SDA" to="net.SDA" />
-    <trace from="U7.INT1" to={`U2.${GPIO.accelInt}`} />
-    {cap("C9", "100nF", C100N, "U7.VDD", "net.GND", -18, -20)}
-
-    {/* Controls board cable (JST-SH 8-way, opening at the board edge). The board carries an EC11
-        encoder with push switch, the toggle, and the ALS-PT19 light sensor with its load resistor. */}
-    <SM08B_SRSS_TB_LF__SN_ name="J5" pcbX={31.7} pcbY={5} pcbRotation={90} />
+    {/* ---------------- Controls ---------------- */}
+    {/* Controls board cable (JST-SH 6-way, opening at the board edge). The board carries an EC11
+        encoder with push switch and the toggle. */}
+    <SM06B_SRSS_TB_LF__SN_ name="J5" pcbX={31.7} pcbY={5} pcbRotation={90} />
     <trace from="J5.pin1" to="net.V3_3" />
     <trace from="J5.pin2" to="net.GND" />
     <trace from="J5.pin3" to="net.ENC_A" />
     <trace from="J5.pin4" to="net.ENC_B" />
     <trace from="J5.pin5" to="net.ENC_SW" />
     <trace from="J5.pin6" to="net.TOGGLE" />
-    <trace from="J5.pin7" to="net.ALS" />
-    {/* J5 pin 8 is not connected here (no GPIO left; the controls board brings it to test pads). */}
-    <trace from="J5.pin9" to="net.GND" />
-    <trace from="J5.pin10" to="net.GND" />
+    {/* Pins 7 and 8 are the connector's mounting tabs. */}
+    <trace from="J5.pin7" to="net.GND" />
+    <trace from="J5.pin8" to="net.GND" />
     <trace from="net.ENC_A" to={`U2.${GPIO.encA}`} />
     <trace from="net.ENC_B" to={`U2.${GPIO.encB}`} />
     <trace from="net.ENC_SW" to={`U2.${GPIO.encSw}`} />
     <trace from="net.TOGGLE" to={`U2.${GPIO.toggle}`} />
-    <trace from="net.ALS" to={`U2.${GPIO.ambientLight}`} />
     {/* Switches pull to GND on the controls board; 10k pull-ups here, and 100nF on the encoder
         lines (10k x 100nF = 1 ms) to soften contact bounce. */}
     {res("R11", "10k", R10K, "net.V3_3", "net.ENC_A", 26, 10)}
@@ -264,11 +237,5 @@ export default () => (
     {cap("C8", "100nF", C100N, "net.ENC_A", "net.GND", 26, 1.5)}
     {cap("C10", "100nF", C100N, "net.ENC_B", "net.GND", 26, -0.5)}
 
-    {/* STEMMA QT / Qwiic I2C expansion. */}
-    <SM04B_SRSS_TB_LF__SN_ name="J7" pcbX={14} pcbY={26.9} pcbRotation={180} />
-    <trace from="J7.pin1" to="net.GND" />
-    <trace from="J7.pin2" to="net.V3_3" />
-    <trace from="J7.pin3" to="net.SDA" />
-    <trace from="J7.pin4" to="net.SCL" />
   </board>
 )

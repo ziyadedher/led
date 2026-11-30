@@ -3,9 +3,9 @@
 A small board that sits in the case behind a 64×64 HUB75 panel and replaces
 the Raspberry Pi: an ESP32-S3 drives the panel through 5 V level shifters,
 over the panel's own ribbon cable. Everything is powered from one USB-C
-cable. The knob, toggle and light sensor are on a separate board on the
-case's side wall (`hardware/controls`), reached by one cable; the case is in
-`hardware/case`.
+cable. The knob and toggle are on a separate board on the case's side wall
+(`hardware/controls`), reached by one cable; the case is in `hardware/case`.
+Both boards are ordered together as one panel (`hardware/panel`).
 
 - **MCU:** ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM), native USB on
   the same USB-C port for flashing and logs, BOOT and RESET buttons (pressed
@@ -24,11 +24,10 @@ case's side wall (`hardware/controls`), reached by one cable; the case is in
   charger offers: below 0.66 V default USB (500/900 mA), 0.66–1.23 V 1.5 A,
   above 1.23 V 3 A. **Full brightness needs a charger that advertises 3 A;
   firmware must cap panel brightness/current on weaker sources.**
-- **Controls:** J5, an 8-way JST-SH connector for the controls board (3V3,
-  GND, encoder A/B, encoder push, toggle, light sensor; pin 8 is not
-  connected here), with the pull-up resistors and the encoder's debounce
-  capacitors. Also a LIS3DH accelerometer, which only needs to be rigid with
-  the panel, and a Qwiic/STEMMA QT connector (J7) for anything else.
+- **Controls:** J5, a 6-way JST-SH connector (SM06B-SRSS-TB) for the
+  controls board (3V3, GND, encoder A/B, encoder push, toggle), with the
+  pull-up resistors and the encoder's debounce capacitors.
+- **Status LED:** LED1, red (KT-0603R, C2286, a JLCPCB Basic part).
 - **Board:** 70 × 60 mm, 4 layers (JLCPCB's standard stackup): signals on
   top, a solid GND plane under them on In1, a third signal layer on In2,
   signals and GND pour on the bottom. No copper on any layer near the
@@ -43,12 +42,10 @@ The GPIO map is the `GPIO` constant at the top of `index.circuit.tsx`:
 | HUB75 A B C D E | IO17 IO18 IO8 IO9 IO48 |
 | HUB75 CLK LAT OE | IO11 IO12 IO13 |
 | USB-C CC1 / CC2 (ADC1) | IO2 / IO10 |
-| I2C SDA / SCL | IO47 / IO21 |
-| Light sensor (ADC1) | IO1 |
 | Encoder A / B / push | IO39 / IO42 / IO41 |
 | Toggle | IO14 |
 | Status LED | IO38 |
-| Accelerometer interrupt | IO40 |
+| Free | IO1, IO3 (strapping pin), IO21, IO40, IO47 |
 
 HUB75 E moved from IO10 to IO48, so a DevKitC prototype wired to the old map
 needs that one jumper moved.
@@ -78,6 +75,10 @@ the settings in `board.conf`:
 
 It exits non-zero on any DRC error or unrouted net. Expect about 10
 minutes, almost all of it autorouting.
+
+To order, don't use this board's `out/fab` on its own: `just hw-panel`
+combines it with the controls board into one panel (`hardware/panel`), and
+that panel's files are what go to JLCPCB.
 
 Needs bun, KiCad 10 (`kicad-cli` and the `pcbnew` Python module) and kikit.
 Freerouting is downloaded and checksum-verified into `~/.cache/led` on first

@@ -42,6 +42,12 @@ hw-check board="controller":
     cd hardware/{{ board }} && bun install --frozen-lockfile >/dev/null
     hardware/tools/check.sh hardware/{{ board }}
 
+# Writes hardware/panel/out/fab (gerbers, BOM, CPL): the file set to upload
+# to JLCPCB. Needs both boards built first.
+# Panelize the controller + controls boards into the one design to order
+hw-panel:
+    hardware/panel/build.sh
+
 # Build the case (hardware/case): STLs and an assembly STEP in
 # hardware/case/out, after fit checks against both boards' 3D models (run
 # `just hw-check controller` and `just hw-check controls` first). Pass
