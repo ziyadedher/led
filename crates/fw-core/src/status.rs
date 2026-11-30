@@ -8,6 +8,7 @@
 //! | Synced                        | dim steady            | green, dim       |
 //! | Sync failing                  | short blip every 2 s  | red blip         |
 //! | OTA in progress               | breathing             | purple breathing |
+//! | Offline bring-up image        | dim steady            | cyan, dim        |
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {

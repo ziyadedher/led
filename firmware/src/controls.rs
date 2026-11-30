@@ -223,7 +223,13 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
             }
         }
 
-        let out = status::output(shared.status(), now);
+        // The offline bring-up image never connects, so "connecting" would
+        // blink forever; show a dim steady cyan instead.
+        let out = if cfg.offline {
+            status::Output { level: 40, rgb: [0, 200, 255] }
+        } else {
+            status::output(shared.status(), now)
+        };
         led.drive(out, now, last_led != Some(out));
         last_led = Some(out);
 
