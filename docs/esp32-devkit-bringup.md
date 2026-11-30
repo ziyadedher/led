@@ -68,8 +68,12 @@ The status LED is the DevKit's onboard RGB LED (GPIO38 on DevKitC-1 v1.1).
   see sparkles or a column shift that gets worse with longer wires, that's
   the first suspect (then slow the clock, below).
 * **DevKitC-1 v1.0** boards have the RGB LED on GPIO48, which is the panel's E
-  line here. It works, but that LED will flicker random colours. v1.1 boards
-  (LED on GPIO38) don't have this.
+  line here: the LED latches random colours (often stuck bright red). Build
+  with `LED_BOARD=devkitc-v1.0` and wire **E from GPIO21** instead; the RGB LED
+  then becomes the status LED. v1.1 boards (LED on GPIO38) don't need this.
+* **8 MB DevKits without PSRAM** (e.g. DevKitC-1 N8, `espflash board-info`
+  shows "Flash size: 8MB", no "Embedded PSRAM"): build and flash with
+  `LED_FLASH=8mb`.
 * GPIO47/48 are 3.3 V on the N16R8 (quad 3.3 V flash). On `...R16V` modules
   they would be 1.8 V; don't use those for this wiring.
 

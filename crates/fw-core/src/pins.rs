@@ -154,12 +154,28 @@ pub const BOARD_DEVKITC: Board = Board {
     has_cc_sense: false,
 };
 
+/// DevKitC-1 v1.0: its RGB LED sits on GPIO48, which the main map uses
+/// for HUB75 E (the LED latches random colours from the E line). On this
+/// board E moves to GPIO21 and the status LED is the RGB LED on GPIO48.
+/// (`IDC pin 8` / Bonnet header pin 18 then gets a jumper from GPIO21.)
+pub const BOARD_DEVKITC_V1_0: Board = Board {
+    name: "devkitc-1-v1.0",
+    pins: PinMap {
+        hub75: Hub75Pins { e: 21, ..REV0_1.hub75 },
+        status_led: 48,
+        ..REV0_1
+    },
+    status_led: StatusLedKind::Ws2812,
+    has_cc_sense: false,
+};
+
 impl Board {
     /// Board by name (`LED_BOARD` at build time).
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
             "devkitc" | "devkitc-1" | "devkit" => Some(BOARD_DEVKITC),
+            "devkitc-v1.0" | "devkitc-1-v1.0" | "devkit-v1.0" => Some(BOARD_DEVKITC_V1_0),
             "rev0.1" | "controller-rev0.1" | "board" => Some(BOARD_REV0_1),
             _ => None,
         }
@@ -257,6 +273,15 @@ mod tests {
         assert_eq!(Board::by_name("DevKitC"), Some(BOARD_DEVKITC));
         assert_eq!(Board::by_name("rev0.1"), Some(BOARD_REV0_1));
         assert_eq!(Board::by_name("nope"), None);
+        assert_eq!(Board::by_name("devkitc-v1.0"), Some(BOARD_DEVKITC_V1_0));
+        let v10 = BOARD_DEVKITC_V1_0.pins;
+        assert_eq!(v10.hub75.e, 21);
+        assert_eq!(v10.status_led, 48);
+        let all = v10.all();
+        for (i, (n, g)) in all.iter().enumerate() {
+            assert!(reserved_reason(*g).is_none(), "{n} on reserved GPIO{g}");
+            assert!(all[i + 1..].iter().all(|(_, h)| h != g), "{n}: GPIO{g} used twice");
+        }
         assert_eq!(BOARD_DEVKITC.pins, BOARD_REV0_1.pins);
     }
 }
