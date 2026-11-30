@@ -1,0 +1,35 @@
+[
+ {
+  "data": {
+   "text": "hello from the preview",
+   "options": {
+    "color": {
+     "Rainbow": {
+      "speed": 16,
+      "is_per_letter": true
+     }
+    },
+    "marquee": {
+     "speed": 3
+    }
+   }
+  }
+ },
+ {
+  "data": {
+   "text": "nothing here is real",
+   "options": {
+    "color": {
+     "Rgb": {
+      "r": 255,
+      "g": 138,
+      "b": 44
+     }
+    },
+    "marquee": {
+     "speed": 0
+    }
+   }
+  }
+ }
+]

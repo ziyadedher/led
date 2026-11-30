@@ -1,0 +1,39 @@
+{
+ "ref": null,
+ "event": "postgres_changes",
+ "topic": "realtime:driver:5b1f1c2e-9a43-4d55-8f0e-3c2b7f6a9d10",
+ "payload": {
+  "ids": [
+   58
+  ],
+  "data": {
+   "commit_timestamp": "2026-11-28T10:07:00Z",
+   "errors": null,
+   "schema": "public",
+   "table": "entries",
+   "type": "INSERT",
+   "record": {
+    "id": "e1",
+    "panel_id": "5b1f1c2e-9a43-4d55-8f0e-3c2b7f6a9d10",
+    "order": -1,
+    "data": {
+     "text": "hi",
+     "options": {
+      "color": {
+       "Rgb": {
+        "r": 1,
+        "g": 2,
+        "b": 3
+       }
+      },
+      "marquee": {
+       "speed": 0
+      }
+     }
+    },
+    "created_at": "2026-11-28T10:07:00Z"
+   },
+   "old_record": {}
+  }
+ }
+}

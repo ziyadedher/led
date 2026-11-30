@@ -1,0 +1,19 @@
+[
+ {
+  "id": "5b1f1c2e-9a43-4d55-8f0e-3c2b7f6a9d10",
+  "name": "desk",
+  "scroll": 0,
+  "is_paused": false,
+  "is_off": false,
+  "flash": {
+   "is_active": false,
+   "on_steps": 0,
+   "total_steps": 0
+  },
+  "last_updated": "2026-11-28T10:00:00.123456+00:00",
+  "mode": "clock",
+  "brightness": 0.7,
+  "timezone": "America/Los_Angeles",
+  "config_updated_at": "2026-11-27T09:00:00.5+00:00"
+ }
+]
