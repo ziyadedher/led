@@ -15,7 +15,7 @@ use std::time::Duration;
 use display_core::{test::TestScene, Mode, PanelState, Scene, SimHost};
 use fw_core::{
     gamma::Lut,
-    hub75::{Canvas, ColorOrder, Encoder, Plan, DIM_FULL, FRAME_WORDS},
+    hub75::{Canvas, ColorOrder, Encoder, Plan, DIM_FULL},
     live::{LiveEvent, LiveLayers},
     pins::Hub75Pins,
     power::Limiter,
@@ -45,12 +45,7 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
     let lut = Lut::new(cfg.gamma);
     let mut canvas = Canvas::default();
 
-    let mut blank = vec![0u16; FRAME_WORDS];
-    enc.set_dim(0);
-    enc.encode(&canvas, &lut.table, &mut blank);
-    enc.set_dim(DIM_FULL);
-
-    let mut hub = match Hub75::start(&cfg.pins, cfg.clk_div, &plan, &blank) {
+    let mut hub = match Hub75::start(&cfg.pins, cfg.clk_div, &plan, |buf| enc.encode(&canvas, &lut.table, buf)) {
         Ok(h) => h,
         Err(e) => {
             log::error!("HUB75 init failed: {e:#}; display disabled");
@@ -59,7 +54,12 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
             }
         }
     };
-    drop(blank);
+    // SAFETY: plain heap query.
+    log::info!(
+        "heap after HUB75: {} bytes free, largest block {}",
+        unsafe { esp_idf_svc::sys::heap_caps_get_free_size(esp_idf_svc::sys::MALLOC_CAP_8BIT) },
+        unsafe { esp_idf_svc::sys::heap_caps_get_largest_free_block(esp_idf_svc::sys::MALLOC_CAP_8BIT) },
+    );
     log::info!(
         "HUB75 running: PCLK {} MHz, {} words/frame, ~{:.0} Hz refresh",
         160 / u32::from(cfg.clk_div),

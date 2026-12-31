@@ -31,16 +31,18 @@ typedef struct {
     uint8_t invert_clk;
     // Bitmask of data lines (D0..D15) to invert at the pin.
     uint16_t invert_data;
+    uint8_t drive;           // GPIO drive strength 0 (~5 mA) .. 3 (~40 mA)
 } hub75_lcd_config_t;
 
 // Enable LCD_CAM, route pins, allocate a GDMA TX channel. Call once.
 esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg);
 
 // Build circular descriptor chain `chain` (0 or 1): descriptor i points
-// at buffers[i] (`bytes` long, must be in internal DMA-capable RAM).
+// at buffers[i] (lens[i] bytes, a multiple of 4, <= 4092; internal
+// DMA-capable RAM).
 // The same buffer may appear many times (that is how BCM weights are
 // produced). Must be called for both chains before hub75_lcd_start.
-esp_err_t hub75_lcd_set_chain(int chain, void *const *buffers, size_t n, size_t bytes);
+esp_err_t hub75_lcd_set_chain(int chain, void *const *buffers, const uint16_t *lens, size_t n);
 
 // Start continuous output from `chain`.
 esp_err_t hub75_lcd_start(int chain);

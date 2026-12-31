@@ -39,11 +39,11 @@ static int s_active = -1;
 static volatile uint32_t s_frames;
 static int s_chan_id = -1;
 
-static void route_out(int gpio, int signal, bool invert)
+static void route_out(int gpio, int signal, bool invert, uint8_t drive)
 {
     esp_rom_gpio_connect_out_signal(gpio, signal, invert, false);
     gpio_func_sel((gpio_num_t)gpio, PIN_FUNC_GPIO);
-    gpio_set_drive_capability((gpio_num_t)gpio, GPIO_DRIVE_CAP_3);
+    gpio_set_drive_capability((gpio_num_t)gpio, (gpio_drive_cap_t)(drive > 3 ? 3 : drive));
 }
 
 esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
@@ -82,10 +82,10 @@ esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
 
     for (int i = 0; i < 16; i++) {
         if (cfg->data_gpio[i] >= 0) {
-            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, (cfg->invert_data >> i) & 1);
+            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, (cfg->invert_data >> i) & 1, cfg->drive);
         }
     }
-    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, cfg->invert_clk != 0);
+    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, cfg->invert_clk != 0, cfg->drive);
 
     gdma_channel_alloc_config_t alloc = {
         .sibling_chan = NULL,
@@ -121,17 +121,20 @@ esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
     return ESP_OK;
 }
 
-esp_err_t hub75_lcd_set_chain(int chain, void *const *buffers, size_t n, size_t bytes)
+esp_err_t hub75_lcd_set_chain(int chain, void *const *buffers, const uint16_t *lens, size_t n)
 {
     ESP_RETURN_ON_FALSE(chain == 0 || chain == 1, ESP_ERR_INVALID_ARG, TAG, "chain");
-    ESP_RETURN_ON_FALSE(n > 0 && bytes > 0 && bytes <= 4092 && bytes % 4 == 0, ESP_ERR_INVALID_ARG, TAG, "size");
+    ESP_RETURN_ON_FALSE(n > 0, ESP_ERR_INVALID_ARG, TAG, "empty chain");
+    for (size_t i = 0; i < n; i++) {
+        ESP_RETURN_ON_FALSE(lens[i] > 0 && lens[i] <= 4092 && lens[i] % 4 == 0, ESP_ERR_INVALID_ARG, TAG, "size");
+    }
     ESP_RETURN_ON_FALSE(s_desc[chain] == NULL, ESP_ERR_INVALID_STATE, TAG, "chain already built");
     dma_descriptor_t *d = heap_caps_calloc(n, sizeof(dma_descriptor_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     ESP_RETURN_ON_FALSE(d, ESP_ERR_NO_MEM, TAG, "descriptors");
     for (size_t i = 0; i < n; i++) {
         d[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-        d[i].dw0.size = bytes;
-        d[i].dw0.length = bytes;
+        d[i].dw0.size = lens[i];
+        d[i].dw0.length = lens[i];
         d[i].dw0.suc_eof = (i == n - 1) ? 1 : 0;
         d[i].buffer = buffers[i];
         d[i].next = (i == n - 1) ? &d[0] : &d[i + 1];

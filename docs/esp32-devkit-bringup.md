@@ -107,17 +107,18 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
 
 1. **Test pattern, no network.**
    `LED_OFFLINE=1 just fw-flash` (add `port=/dev/ttyACM0` if espflash asks).
-   - The monitor logs the pin table and `HUB75 running: PCLK 16 MHz, ... ~230 Hz refresh`.
-   - The panel shows **colour bars** for 3 s (then keeps them in offline mode):
+   - The monitor logs the pin table and `HUB75 running: PCLK 16 MHz, 107840 words/frame, ~148 Hz refresh`.
+   - The panel shows **colour bars** for 3 s:
      8 vertical bars black, red, green, blue, yellow, cyan, magenta, white,
      with a white pixel in each corner.
    - Check: bars in that order left to right (if mirrored, the panel is
      upside down or the input/output headers are swapped); red is red (else set
      `LED_COLOR_ORDER`, e.g. `BGR`); all four corner pixels lit (top-left is
      (0,0)); no doubled rows (a doubled/split image means an address line is
-     loose: A-E); no sparkle (else `LED_HUB75_CLK_DIV=16`, 10 MHz PCLK, still
-     ~144 Hz).
-   - The status LED blinks amber the whole time (this image has no network).
+     loose: A-E); no sparkle (else `LED_HUB75_CLK_DIV=16`, 10 MHz PCLK,
+     ~93 Hz).
+   - The status LED is dim steady cyan (offline image). Without a knob it
+     cycles test patterns and scenes every 8 s.
    - Press the encoder (if wired): gradient, then checkerboard. The gradient
      should ramp smoothly from black; visible steps in the dark end mean a
      dead colour-bit line.
@@ -143,18 +144,30 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
 4. **Re-provision** any time: hold the knob 8 s, or re-flash after
    `espflash erase-parts nvs --partition-table firmware/partitions.csv`.
 
-## Things I couldn't verify without hardware
+## What bring-up found (DevKitC-1 v1.0 + Bonnet + Adafruit 5362)
 
-* **LCD_CAM/GDMA on real silicon.** The register sequence is ported from
-  ESP32-HUB75-MatrixPanel-DMA's S3 backend, and the frame layout is proven by
-  the simulator tests, but the shim has never driven a panel. If the panel
-  stays black: check the `HUB75 running` log, then the 30 s line's refresh
-  frame count (0 = GDMA never started/EOF never fired).
-* **Panel driver chip.** Some 64x64 panels use FM6126A/ICN2038S drivers that
-  need a register init sequence before they show anything; this firmware
-  doesn't send one. If the Adafruit 5362 stays dark with a running refresh,
-  that's the likely cause (MatrixPanel-DMA's `FM6126A` driver option has the
-  sequence).
+Verified with a webcam at fixed exposure: checkerboard, gradient and colour
+bars are steady, no crashes.
+
+* **Sequencing.** Shifting the next row while the current one is lit (the
+  MatrixPanel-DMA layout) made this panel blank out many times a second on a
+  1-pixel checkerboard. The firmware now does what the Pi 5 driver does:
+  shift with OE off, latch, blank while the address changes, then light with
+  nothing but CLK moving (`crates/fw-core/src/hub75.rs` has the layout).
+* **"Flicker" that was really a crash loop.** At full brightness the
+  checkerboard (all six colour lines toggling every clock) reset the ESP32
+  within a second: `IllegalInstruction` in the idle hook, TG1WDT. That is a
+  corrupted flash fetch from switching noise, not a firmware bug. HUB75 GPIOs
+  now use drive strength 1 (`LED_HUB75_DRIVE`, 0-3) instead of 3. If you see
+  a panic on a flash address right after `HUB75 running`, suspect this first.
+* **Panel chips.** DCHY-P2-6464-1515-VP: ICN2037BP column drivers, RUC7258D
+  row drivers behind a 74HC138, 74HC245 input buffers. No register init.
+* **Grounds.** Use several of the Bonnet's GND pins, not one jumper; one
+  ground gave garbled pixels.
+* **RAM.** Without PSRAM the two frame buffers (2 x 36 KiB) plus the shared
+  dwell buffers (8 KiB) fit, with ~110 KiB heap left.
+
+## Things I couldn't verify without hardware
 * **Shift direction / scan order.** Assumed: first word shifted = leftmost
   column, A-E select rows 0-31 with row y + 32 on R2/G2/B2 (the common case,
   and MatrixPanel-DMA's default for 64x64 1/32).

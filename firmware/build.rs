@@ -22,6 +22,8 @@ const ENV: &[&str] = &[
     "LED_HUB75_INVERT_CLK",
     "LED_HUB75_INVERT_OE",
     "LED_FREEZE",
+    "LED_HUB75_DRIVE",
+    "LED_OFFLINE_BRIGHTNESS",
 ];
 
 fn main() {

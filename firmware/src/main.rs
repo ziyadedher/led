@@ -134,6 +134,11 @@ fn main() -> Result<()> {
             }
             _ => shared.set_local_mode("test", None),
         }
+        if let Some(b) = option_env!("LED_OFFLINE_BRIGHTNESS").and_then(|v| v.parse::<f32>().ok()) {
+            let mut p = shared.panel.lock().unwrap();
+            p.brightness = b.clamp(0.0, 1.0);
+            p.version = p.version.wrapping_add(1);
+        }
     } else if panel_name.is_empty() {
         log::warn!("no panel name configured; opening the setup portal");
     }
