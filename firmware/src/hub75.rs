@@ -5,7 +5,7 @@
 
 use anyhow::{bail, Result};
 use esp_idf_svc::sys;
-use fw_core::hub75::{dwell_buffers, Plan, Seg, DATA_WORDS, DWELL_TOTAL, DWELL_WORDS, FRAME_WORDS};
+use fw_core::hub75::{dwell_buffers, Plan, Seg, DATA_WORDS, DWELL_STRIDE, DWELL_TOTAL, FRAME_WORDS, LEAD_WORDS};
 use fw_core::pins::Hub75Pins;
 
 #[repr(C)]
@@ -121,7 +121,7 @@ impl Hub75 {
                 let (p, words) = unsafe {
                     match *seg {
                         Seg::Data(b) => (base.add(b * DATA_WORDS), DATA_WORDS),
-                        Seg::Dwell { row, len } => (dwell.add(row * DWELL_WORDS), len),
+                        Seg::Dwell { row, len } => (dwell.add(row * DWELL_STRIDE), LEAD_WORDS + len),
                     }
                 };
                 ptrs.push(p as *mut core::ffi::c_void);

@@ -2,6 +2,7 @@
 //! on the USB console. Parsing/validation: fw_core::provision.
 
 use std::net::{Ipv4Addr, UdpSocket};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use esp_idf_svc::http::Method;
 use esp_idf_svc::io::Write;
 use esp_idf_svc::sys;
 use fw_core::provision::{
-    credentials_from_form, dns_reply, improv, portal_page, Credentials,
+    credentials_from_form, dns_reply, improv, join_failure, saved_page, portal_page, Credentials,
 };
 
 use crate::net::Settings;
@@ -27,6 +28,20 @@ fn save_and_reboot(settings: &Mutex<Settings>, c: &Credentials) -> Result<()> {
         unsafe { sys::esp_restart() };
     });
     Ok(())
+}
+
+/// Reason code of the last failed join (0 = none), for the portal page.
+pub static LAST_DISCONNECT: AtomicU16 = AtomicU16::new(0);
+
+/// Phones currently on the setup network.
+pub fn portal_clients() -> i32 {
+    let mut list = sys::wifi_sta_list_t::default();
+    // SAFETY: FFI with a valid out-pointer; fails harmlessly without an AP.
+    if unsafe { sys::esp_wifi_ap_get_sta_list(&mut list) } == sys::ESP_OK {
+        list.num
+    } else {
+        0
+    }
 }
 
 /// Our address on the setup network.
@@ -63,6 +78,7 @@ pub fn start_portal(
     settings: Arc<Mutex<Settings>>,
     networks: Vec<String>,
     panel: String,
+    ssid: String,
 ) -> Result<EspHttpServer<'static>> {
     let mut server = EspHttpServer::new(&Configuration {
         stack_size: 8192,
@@ -72,7 +88,8 @@ pub fn start_portal(
     let nets = networks.clone();
     let p = panel.clone();
     server.fn_handler("/", Method::Get, move |req| -> Result<()> {
-        let page = portal_page(&nets, &p, None);
+        let failed = join_failure(&ssid, LAST_DISCONNECT.load(Ordering::Relaxed));
+        let page = portal_page(&nets, &ssid, &p, failed.as_deref());
         req.into_response(200, None, &[("Content-Type", "text/html; charset=utf-8")])?
             .write_all(page.as_bytes())?;
         Ok(())
@@ -91,10 +108,10 @@ pub fn start_portal(
         let body = String::from_utf8_lossy(&body[..n]).into_owned();
         let (status, page) = match credentials_from_form(&body) {
             Ok(c) => match save_and_reboot(&s2, &c) {
-                Ok(()) => (200, portal_page(&[], c.panel.as_deref().unwrap_or(""), Some("Saved. The panel is restarting and will join your network."))),
-                Err(e) => (500, portal_page(&networks, &panel, Some(&format!("Couldn't save: {e}")))),
+                Ok(()) => (200, saved_page(&c.ssid)),
+                Err(e) => (500, portal_page(&networks, "", &panel, Some(&format!("Couldn't save: {e}")))),
             },
-            Err(e) => (400, portal_page(&networks, &panel, Some(&format!("Check the form: {e:?}")))),
+            Err(e) => (400, portal_page(&networks, "", &panel, Some(&format!("Check the form: {e:?}")))),
         };
         req.into_response(status, None, &[("Content-Type", "text/html; charset=utf-8")])?
             .write_all(page.as_bytes())?;

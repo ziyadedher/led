@@ -93,7 +93,9 @@ fn url_decode(s: &str) -> String {
 pub fn credentials_from_form(body: &str) -> Result<Credentials, CredError> {
     let form = parse_form(body);
     let get = |k: &str| form.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
-    Credentials::new(get("ssid").unwrap_or(""), get("password").unwrap_or(""), get("panel"))
+    // The dropdown's "Other" entry is empty: the name is typed instead.
+    let ssid = get("ssid").filter(|s| !s.is_empty()).or_else(|| get("ssid_other"));
+    Credentials::new(ssid.unwrap_or(""), get("password").unwrap_or(""), get("panel"))
 }
 
 /// AP SSID from the station MAC's last two bytes.
@@ -145,6 +147,33 @@ pub fn dns_reply(query: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// What to tell the person at the portal after a failed join, from the
+/// 802.11 / ESP-IDF disconnect reason code.
+#[must_use]
+pub fn join_failure(ssid: &str, reason: u16) -> Option<String> {
+    Some(match reason {
+        0 => return None,
+        // MIC failure, 4-way handshake timeout, 802.1X/auth/handshake fail.
+        14 | 15 | 23 | 202 | 204 => format!("{ssid} rejected the password. Check it and try again."),
+        // No AP found (201, and 210-212: security or signal mismatch).
+        201 | 210..=212 => format!("Couldn't find {ssid}. It has to be a 2.4 GHz network in range."),
+        r => format!("Couldn't join {ssid} (code {r}). Try again."),
+    })
+}
+
+/// Shown once credentials are stored and the panel is restarting.
+#[must_use]
+pub fn saved_page(ssid: &str) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=utf-8>\
+<meta name=viewport content=\"width=device-width,initial-scale=1\"><title>LED panel setup</title>\
+<style>body{{font:16px system-ui,sans-serif;max-width:26em;margin:2em auto;padding:0 1em;background:#111;color:#eee}}</style>\
+</head><body><h1>Saved</h1><p>The panel is restarting to join {}. If it shows Wi-Fi setup again after a minute, \
+rejoin its network to see what went wrong.</p></body></html>",
+        html_escape(ssid)
+    )
+}
+
 /// Minimal HTML escaping for values echoed into the portal page.
 #[must_use]
 pub fn html_escape(s: &str) -> String {
@@ -157,25 +186,37 @@ pub fn html_escape(s: &str) -> String {
 /// The portal page. `networks` is a scan result (SSIDs, strongest
 /// first); `message` an optional status line.
 #[must_use]
-pub fn portal_page(networks: &[String], panel: &str, message: Option<&str>) -> String {
+pub fn portal_page(networks: &[String], ssid: &str, panel: &str, message: Option<&str>) -> String {
+    // A network that failed or went out of range stays selected.
+    let missing = Some(ssid.to_string()).filter(|s| !s.is_empty() && !networks.contains(s));
     let options: String = networks
         .iter()
-        .map(|n| format!("<option value=\"{0}\">{0}</option>", html_escape(n)))
+        .chain(&missing)
+        .map(|n| {
+            let sel = if n == ssid { " selected" } else { "" };
+            format!("<option value=\"{0}\"{sel}>{0}</option>", html_escape(n))
+        })
         .collect();
     let msg = message.map(|m| format!("<p class=m>{}</p>", html_escape(m))).unwrap_or_default();
     format!(
         "<!doctype html><html><head><meta charset=utf-8>\
 <meta name=viewport content=\"width=device-width,initial-scale=1\"><title>LED panel setup</title>\
 <style>body{{font:16px system-ui,sans-serif;max-width:26em;margin:2em auto;padding:0 1em;background:#111;color:#eee}}\
-label{{display:block;margin:1em 0 .3em}}input{{width:100%;padding:.5em;box-sizing:border-box;font:inherit}}\
+label{{display:block;margin:1em 0 .3em}}input,select{{width:100%;padding:.5em;box-sizing:border-box;font:inherit}}\
+.c{{display:flex;gap:.5em;align-items:center}}.c input{{width:auto}}\
 button{{margin-top:1.5em;padding:.6em 1.2em;font:inherit;background:#ff8a2c;border:0;color:#111}}\
 .m{{color:#ff8a2c}}</style></head><body><h1>LED panel</h1>{msg}\
 <form method=post action=/save>\
-<label for=s>Wi-Fi network</label><input id=s name=ssid list=n required maxlength=32 autocomplete=off>\
-<datalist id=n>{options}</datalist>\
-<label for=p>Password</label><input id=p name=password type=password maxlength=64>\
+<label for=s>Wi-Fi network</label><select id=s name=ssid>{options}<option value=\"\">Other network</option></select>\
+<div id=d><label for=o>Network name</label>\
+<input id=o name=ssid_other maxlength=32 autocomplete=off autocapitalize=none autocorrect=off></div>\
+<label for=p>Password</label><input id=p name=password type=password maxlength=64 autocapitalize=none autocorrect=off>\
+<label class=c><input type=checkbox id=v>Show password</label>\
 <label for=q>Panel name</label><input id=q name=panel value=\"{panel}\" maxlength=64>\
-<button>Connect</button></form></body></html>",
+<button>Connect</button></form>\
+<script>var $=function(i){{return document.getElementById(i)}};\
+function u(){{$('d').hidden=$('s').value!==''}}$('s').onchange=u;u();\
+$('v').onchange=function(){{$('p').type=this.checked?'text':'password'}}</script></body></html>",
         panel = html_escape(panel),
     )
 }
@@ -377,6 +418,14 @@ mod tests {
     }
 
     #[test]
+    fn join_failures_say_what_to_fix() {
+        assert_eq!(join_failure("home", 0), None);
+        assert!(join_failure("home", 15).unwrap().contains("password"));
+        assert!(join_failure("home", 201).unwrap().contains("2.4 GHz"));
+        assert!(join_failure("home", 8).unwrap().contains("code 8"));
+    }
+
+    #[test]
     fn dns_points_every_name_at_the_portal() {
         let q = dns_query(1);
         let r = dns_reply(&q, [192, 168, 71, 1]).unwrap();
@@ -423,11 +472,17 @@ mod tests {
 
     #[test]
     fn portal_page_escapes() {
-        let page = portal_page(&["<script>".into()], "a\"b", Some("bad & worse"));
-        assert!(page.contains("&lt;script&gt;"));
+        let page = portal_page(&["<b>x".into(), "home".into()], "home", "a\"b", Some("bad & worse"));
+        assert!(page.contains("<option value=\"&lt;b&gt;x\">&lt;b&gt;x</option>"));
+        assert!(page.contains("<option value=\"home\" selected>"));
         assert!(page.contains("a&quot;b"));
         assert!(page.contains("bad &amp; worse"));
-        assert!(!page.contains("<script>"));
+        assert!(!page.contains("<b>x"));
+        // The saved network stays selectable when the scan missed it.
+        assert!(portal_page(&[], "attic", "", None).contains("<option value=\"attic\" selected>"));
+        // "Other network": the typed name is used.
+        let c = credentials_from_form("ssid=&ssid_other=hidden&password=12345678").unwrap();
+        assert_eq!(c.ssid, "hidden");
         assert_eq!(ap_ssid([0, 1, 2, 3, 0xab, 0x0c]), "LED-Setup-AB0C");
     }
 
@@ -499,6 +554,26 @@ mod tests {
         fn improv_parser_total(noise in proptest::collection::vec(any::<u8>(), 0..512)) {
             let mut p = Parser::default();
             let _ = p.feed(&noise);
+        }
+
+        /// Any password a browser can submit arrives unchanged, whether it
+        /// escapes everything or only what it must.
+        #[test]
+        fn password_round_trip(pass in "[ -~]{8,63}") {
+            let full: String = pass.bytes().map(|b| format!("%{b:02X}")).collect();
+            let browser: String = pass
+                .bytes()
+                .map(|b| match b {
+                    b' ' => "+".to_string(),
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => (b as char).to_string(),
+                    b => format!("%{b:02X}"),
+                })
+                .collect();
+            for enc in [full, browser] {
+                let c = credentials_from_form(&format!("ssid=NSA+Access+Point+%23236&password={enc}&panel=")).unwrap();
+                prop_assert_eq!(&c.password, &pass);
+                prop_assert_eq!(&c.ssid, "NSA Access Point #236");
+            }
         }
 
         #[test]

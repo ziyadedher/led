@@ -36,10 +36,10 @@ use esp_idf_svc::{
     sntp::EspSntp,
     wifi::{
         AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration,
-        EspWifi, WifiDriver,
+        EspWifi, WifiDriver, WifiEvent,
     },
 };
-use fw_core::{power::BudgetConfig, provision::ap_ssid};
+use fw_core::{power::BudgetConfig, provision::{ap_ssid, join_failure}};
 
 use crate::shared::{now_ms, Channels, Shared};
 
@@ -204,6 +204,15 @@ fn main() -> Result<()> {
     }
 
     // ---- Wi-Fi supervisor (this thread) ----
+    let _wifi_events = sysloop.subscribe::<WifiEvent, _>(|ev| {
+        if let WifiEvent::StaDisconnected(d) = ev {
+            // 8 (we left on purpose) and 205 (generic retry failure) follow
+            // the real cause; keep that.
+            if !matches!(d.reason(), 8 | 205) {
+                provision::LAST_DISCONNECT.store(d.reason(), Ordering::Relaxed);
+            }
+        }
+    })?;
     let mut wifi = BlockingWifi::wrap(
         EspWifi::wrap_all(
             WifiDriver::new(peripherals.modem, sysloop.clone(), Some(nvs_part))?,
@@ -254,7 +263,12 @@ fn main() -> Result<()> {
             started = true;
             let networks = scan(&mut wifi);
             provision::start_dns();
-            portal = Some(provision::start_portal(settings.clone(), networks, panel_name.clone())?);
+            portal = Some(provision::start_portal(
+                settings.clone(),
+                networks,
+                panel_name.clone(),
+                creds.as_ref().map(|c| c.0.clone()).unwrap_or_default(),
+            )?);
             shared.setup_active.store(true, Ordering::Relaxed);
             shared.panel.lock().unwrap().setup = Some(SetupScene {
                 color: Rgb { r: 0xff, g: 0xb8, b: 0x4d },
@@ -271,6 +285,12 @@ fn main() -> Result<()> {
         };
 
         if !wifi.is_connected().unwrap_or(false) {
+            // Joining moves the radio to the router's channel, which would
+            // drop a phone that's filling in the setup form.
+            if portal.is_some() && provision::portal_clients() > 0 {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
             shared.wifi_up.store(false, Ordering::Relaxed);
             if !started {
                 wifi.set_configuration(&Configuration::Client(client_config(ssid, pass)))?;
@@ -291,6 +311,10 @@ fn main() -> Result<()> {
                 }
                 Err(e) => {
                     failures += 1;
+                    let reason = provision::LAST_DISCONNECT.load(Ordering::Relaxed);
+                    if let Some(why) = join_failure(ssid, reason) {
+                        log::warn!("wifi: {why} (reason {reason})");
+                    }
                     log::warn!("wifi: connect failed: {e}");
                     std::thread::sleep(Duration::from_secs(u64::from(failures.min(6)) * 5));
                 }

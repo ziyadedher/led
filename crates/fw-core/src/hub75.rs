@@ -13,8 +13,11 @@
 //! 2. **latch**: LAT high on the last colour word (CLK can't be paused
 //!    in i8080 mode, so a longer LAT would shift extra words in before
 //!    the latch closes);
-//! 3. **blank**: [`BLANK_WORDS`] words, OE off, address switched to the
-//!    new row (settling time, anti-ghosting);
+//! 3. **blank**: [`BLANK_WORDS`] + [`LEAD_WORDS`] words (2 us at 16 MHz),
+//!    OE off, address switched to the new row. The previous row's driver
+//!    and the column lines need this long to discharge: with 0.4 us, lit
+//!    pixels left a faint red vertical streak (red has the lowest forward
+//!    voltage, so it shows first). The Pi driver waits 24 ticks;
 //! 4. **dwell**: OE on for the plane's weight, colour lines held at 0 and
 //!    the address steady. Nothing but CLK moves while LEDs are lit.
 //!
@@ -36,8 +39,9 @@
 //!
 //! *Data buffers*: one per `(row, plane)`, [`DATA_WORDS`] words (shift +
 //! latch + blank), double-buffered. *Dwell buffers*: one per row,
-//! [`DWELL_WORDS`] words of "address r, OE on", shared by both frame
-//! buffers and every plane (a DMA descriptor points at a prefix of it).
+//! [`LEAD_WORDS`] of "address r, OE off" then [`DWELL_WORDS`] of "address
+//! r, OE on", shared by both frame buffers and every plane (keeping most
+//! of the blank here costs 2 KB instead of 13 KB per frame buffer) (a DMA descriptor points at a prefix of it).
 //! The address during a slot's shift is the row before it in the scan,
 //! which is always `r - 1` (row 0 follows row 31 of the previous
 //! subframe), so each data buffer's control words are fixed.
@@ -63,8 +67,12 @@ pub const BUFFERS: usize = SCAN_ROWS * PLANES;
 pub const FRAME_WORDS: usize = BUFFERS * DATA_WORDS;
 /// Longest single dwell (one subframe of a split plane).
 pub const DWELL_WORDS: usize = 128;
+/// OE-off words at the start of each dwell buffer: the rest of the blank.
+pub const LEAD_WORDS: usize = 26;
+/// One row's dwell buffer.
+pub const DWELL_STRIDE: usize = LEAD_WORDS + DWELL_WORDS;
 /// All dwell buffers (shared, written once).
-pub const DWELL_TOTAL: usize = SCAN_ROWS * DWELL_WORDS;
+pub const DWELL_TOTAL: usize = SCAN_ROWS * DWELL_STRIDE;
 /// Full-scale dimming factor (Q8), see [`Encoder::set_dim`].
 pub const DIM_FULL: u16 = 256;
 
@@ -97,7 +105,7 @@ pub const fn buffer_index(row: usize, plane: usize) -> usize {
 pub enum Seg {
     /// A whole data buffer (shift + latch + blank).
     Data(usize),
-    /// The first `len` words of row `row`'s dwell buffer.
+    /// Row `row`'s dwell buffer: the lead, then `len` lit words.
     Dwell { row: usize, len: usize },
 }
 
@@ -177,7 +185,7 @@ impl Plan {
         // Computed, not summed over `chain()`: that list is ~15 KB, too
         // much to allocate just for this on a PSRAM-less board.
         (0..PLANES)
-            .map(|p| self.repeats(p) * SCAN_ROWS * (DATA_WORDS + self.dwell(p)))
+            .map(|p| self.repeats(p) * SCAN_ROWS * (DATA_WORDS + LEAD_WORDS + self.dwell(p)))
             .sum()
     }
 
@@ -212,12 +220,15 @@ impl Plan {
     }
 }
 
-/// The shared dwell buffers: row r's `DWELL_WORDS` words of "address r,
-/// OE on, colours 0".
+/// The shared dwell buffers: for row r, "address r, colours 0" with OE off
+/// for `LEAD_WORDS`, then on for `DWELL_WORDS`.
 #[must_use]
 pub fn dwell_buffers() -> Vec<u16> {
     (0..DWELL_TOTAL)
-        .map(|i| ((i / DWELL_WORDS) as u16) << bits::ADDR_SHIFT)
+        .map(|i| {
+            let oe = if i % DWELL_STRIDE < LEAD_WORDS { bits::OE_N } else { 0 };
+            ((i / DWELL_STRIDE) as u16) << bits::ADDR_SHIFT | oe
+        })
         .collect()
 }
 
@@ -401,7 +412,7 @@ pub fn stream<'a>(
     plan.chain().into_iter().flat_map(move |seg| {
         let words: &'a [u16] = match seg {
             Seg::Data(b) => &frame[b * DATA_WORDS..(b + 1) * DATA_WORDS],
-            Seg::Dwell { row, len } => &dwell[row * DWELL_WORDS..row * DWELL_WORDS + len],
+            Seg::Dwell { row, len } => &dwell[row * DWELL_STRIDE..row * DWELL_STRIDE + LEAD_WORDS + len],
         };
         words.iter().copied()
     })
@@ -516,7 +527,7 @@ mod tests {
                 .iter()
                 .map(|s| match s {
                     Seg::Data(_) => DATA_WORDS,
-                    Seg::Dwell { len, .. } => *len,
+                    Seg::Dwell { len, .. } => LEAD_WORDS + len,
                 })
                 .sum();
             assert_eq!(plan.words_per_frame(), n);
