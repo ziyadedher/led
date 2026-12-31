@@ -28,13 +28,15 @@ use anyhow::Result;
 use display_core::{setup::SetupScene, text::Rgb};
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
+    ipv4,
+    netif::{EspNetif, NetifConfiguration, NetifStack},
     hal::{cpu::Core, peripherals::Peripherals},
     hal::task::thread::ThreadSpawnConfiguration,
     nvs::EspDefaultNvsPartition,
     sntp::EspSntp,
     wifi::{
         AccessPointConfiguration, AuthMethod, BlockingWifi, ClientConfiguration, Configuration,
-        EspWifi,
+        EspWifi, WifiDriver,
     },
 };
 use fw_core::{power::BudgetConfig, provision::ap_ssid};
@@ -203,7 +205,19 @@ fn main() -> Result<()> {
 
     // ---- Wi-Fi supervisor (this thread) ----
     let mut wifi = BlockingWifi::wrap(
-        EspWifi::new(peripherals.modem, sysloop.clone(), Some(nvs_part))?,
+        EspWifi::wrap_all(
+            WifiDriver::new(peripherals.modem, sysloop.clone(), Some(nvs_part))?,
+            EspNetif::new(NetifStack::Sta)?,
+            // Phones on the setup network must ask us for DNS (the default
+            // is 8.8.8.8, unreachable from there): see `start_dns`.
+            EspNetif::new_with_conf(&NetifConfiguration {
+                ip_configuration: Some(ipv4::Configuration::Router(ipv4::RouterConfiguration {
+                    dns: Some(provision::PORTAL_IP),
+                    ..Default::default()
+                })),
+                ..NetifConfiguration::wifi_default_router()
+            })?,
+        )?,
         sysloop,
     )?;
     let mac = wifi.wifi().sta_netif().get_mac().unwrap_or([0; 6]);
@@ -239,6 +253,7 @@ fn main() -> Result<()> {
             wifi.start()?;
             started = true;
             let networks = scan(&mut wifi);
+            provision::start_dns();
             portal = Some(provision::start_portal(settings.clone(), networks, panel_name.clone())?);
             shared.setup_active.store(true, Ordering::Relaxed);
             shared.panel.lock().unwrap().setup = Some(SetupScene {
@@ -298,10 +313,16 @@ fn client_config(ssid: &str, pass: &str) -> ClientConfiguration {
 }
 
 fn scan(wifi: &mut BlockingWifi<EspWifi<'static>>) -> Vec<String> {
-    let mut found: Vec<(i8, String)> = wifi
-        .scan()
-        .map(|aps| aps.into_iter().map(|a| (a.signal_strength, a.ssid.to_string())).collect())
-        .unwrap_or_default();
+    let aps = wifi.scan().unwrap_or_else(|e| {
+        log::warn!("wifi: scan failed: {e}");
+        Vec::new()
+    });
+    log::info!("wifi: {} access points in range (2.4 GHz)", aps.len());
+    let mut found: Vec<(i8, String)> = aps
+        .into_iter()
+        .inspect(|a| log::info!("wifi: sees {:?} on channel {} at {} dBm", a.ssid, a.channel, a.signal_strength))
+        .map(|a| (a.signal_strength, a.ssid.to_string()))
+        .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0));
     let mut names: Vec<String> = Vec::new();
     for (_, s) in found {

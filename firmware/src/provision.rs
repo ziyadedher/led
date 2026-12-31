@@ -1,6 +1,7 @@
 //! Provisioning front ends: the SoftAP portal (HTTP) and Improv Serial
 //! on the USB console. Parsing/validation: fw_core::provision.
 
+use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use esp_idf_svc::http::Method;
 use esp_idf_svc::io::Write;
 use esp_idf_svc::sys;
 use fw_core::provision::{
-    credentials_from_form, improv, portal_page, Credentials,
+    credentials_from_form, dns_reply, improv, portal_page, Credentials,
 };
 
 use crate::net::Settings;
@@ -26,6 +27,35 @@ fn save_and_reboot(settings: &Mutex<Settings>, c: &Credentials) -> Result<()> {
         unsafe { sys::esp_restart() };
     });
     Ok(())
+}
+
+/// Our address on the setup network.
+pub const PORTAL_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 71, 1);
+
+/// DNS for the setup network: every name resolves to the portal. Runs
+/// until the reboot that ends setup.
+pub fn start_dns() {
+    let serve = || -> Result<()> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53))?;
+        let mut buf = [0u8; 512];
+        loop {
+            let Ok((n, from)) = socket.recv_from(&mut buf) else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            if let Some(reply) = dns_reply(&buf[..n], PORTAL_IP.octets()) {
+                let _ = socket.send_to(&reply, from);
+            }
+        }
+    };
+    let spawned = std::thread::Builder::new().stack_size(4096).spawn(move || {
+        if let Err(e) = serve() {
+            log::warn!("portal: no DNS ({e}); open http://{PORTAL_IP}/ by hand");
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("portal: DNS thread: {e}");
+    }
 }
 
 /// Start the portal HTTP server. Keep the returned server alive.
@@ -70,13 +100,16 @@ pub fn start_portal(
             .write_all(page.as_bytes())?;
         Ok(())
     })?;
-    // OS captive-portal probes: send them to the form.
-    for probe in ["/generate_204", "/hotspot-detect.html", "/connecttest.txt", "/ncsi.txt"] {
-        server.fn_handler(probe, Method::Get, |req| -> Result<()> {
-            req.into_response(302, None, &[("Location", "http://192.168.71.1/")])?;
-            Ok(())
-        })?;
-    }
+    // Everything else, notably the OS connectivity checks: send it to the
+    // form, which is what makes phones open the page by themselves.
+    server.fn_handler("/*", Method::Get, |req| -> Result<()> {
+        log::info!("portal: redirecting {}", req.uri());
+        let to = format!("http://{PORTAL_IP}/");
+        // iOS wants a body, or it treats the reply as a dead network.
+        req.into_response(302, None, &[("Location", &to), ("Cache-Control", "no-store")])?
+            .write_all(b"Panel setup")?;
+        Ok(())
+    })?;
     Ok(server)
 }
 

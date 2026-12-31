@@ -102,6 +102,49 @@ pub fn ap_ssid(mac: [u8; 6]) -> String {
     format!("LED-Setup-{:02X}{:02X}", mac[4], mac[5])
 }
 
+/// Answer a DNS query with `ip`, whatever the name. A phone joining the
+/// setup network looks up its connectivity-check host; pointing that at
+/// the portal is what makes the setup page open by itself.
+///
+/// Non-A queries (AAAA, HTTPS) get an empty answer so clients fall back
+/// to A at once. `None` for anything that isn't a plain query.
+#[must_use]
+pub fn dns_reply(query: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
+    let header = query.get(..12)?;
+    // QR (response) or a non-zero opcode, or no question: ignore.
+    if header[2] & 0xf8 != 0 || u16::from_be_bytes([header[4], header[5]]) == 0 {
+        return None;
+    }
+    // First question: labels up to the root, then type and class.
+    let mut end = 12;
+    loop {
+        let len = usize::from(*query.get(end)?);
+        end += 1;
+        if len == 0 {
+            break;
+        }
+        if len > 63 {
+            return None; // compression pointers aren't valid here
+        }
+        end += len;
+    }
+    let question = query.get(12..end + 4)?;
+    let is_a = query[end..end + 4] == [0, 1, 0, 1];
+
+    let mut out = Vec::with_capacity(12 + question.len() + 16);
+    out.extend_from_slice(&header[..2]);
+    // Response, authoritative, recursion desired copied, no error.
+    out.extend_from_slice(&[0x84 | (header[2] & 1), 0x80]);
+    out.extend_from_slice(&[0, 1, 0, u8::from(is_a), 0, 0, 0, 0]);
+    out.extend_from_slice(question);
+    if is_a {
+        // Name = pointer to the question, A, IN, TTL 10 s, 4 bytes.
+        out.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 10, 0, 4]);
+        out.extend_from_slice(&ip);
+    }
+    Some(out)
+}
+
 /// Minimal HTML escaping for values echoed into the portal page.
 #[must_use]
 pub fn html_escape(s: &str) -> String {
@@ -323,6 +366,35 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    fn dns_query(qtype: u8) -> Vec<u8> {
+        let mut q = vec![0xab, 0xcd, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+        for label in ["captive", "apple", "com"] {
+            q.push(label.len() as u8);
+            q.extend_from_slice(label.as_bytes());
+        }
+        q.extend_from_slice(&[0, 0, qtype, 0, 1]);
+        q
+    }
+
+    #[test]
+    fn dns_points_every_name_at_the_portal() {
+        let q = dns_query(1);
+        let r = dns_reply(&q, [192, 168, 71, 1]).unwrap();
+        assert_eq!(&r[..2], &q[..2]);
+        assert_eq!(&r[2..12], &[0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+        assert_eq!(&r[12..q.len()], &q[12..]);
+        assert_eq!(&r[r.len() - 6..], &[0, 4, 192, 168, 71, 1]);
+        // AAAA: no error, no answers.
+        let r = dns_reply(&dns_query(28), [192, 168, 71, 1]).unwrap();
+        assert_eq!(r[3] & 0xf, 0);
+        assert_eq!(&r[6..8], &[0, 0]);
+        // Responses aren't answered (no loops), nor is a truncated query.
+        let mut resp = q.clone();
+        resp[2] |= 0x80;
+        assert_eq!(dns_reply(&resp, [0; 4]), None);
+        assert_eq!(dns_reply(&q[..q.len() - 1], [0; 4]), None);
+    }
+
     #[test]
     fn credential_validation() {
         assert!(Credentials::new("home", "", None).is_ok());
@@ -415,6 +487,11 @@ mod tests {
                 found.extend(p.feed(&[b]));
             }
             prop_assert_eq!(found, vec![Parsed::Rpc(Rpc::WifiSettings { ssid, password: pass })]);
+        }
+
+        #[test]
+        fn dns_reply_total(q in proptest::collection::vec(any::<u8>(), 0..80)) {
+            let _ = dns_reply(&q, [1, 2, 3, 4]);
         }
 
         /// The parser never panics on arbitrary input.
