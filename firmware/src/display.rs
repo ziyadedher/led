@@ -20,7 +20,7 @@ use fw_core::{
     pins::Hub75Pins,
     power::Limiter,
     power::CurrentModel,
-    scene::{SceneBuilder, StepClock},
+    scene::{low_memory_notice, needs_psram, SceneBuilder, StepClock},
 };
 
 use crate::hub75::Hub75;
@@ -38,6 +38,8 @@ pub struct DisplayConfig {
 const BOOT_TEST_MS: u64 = 3_000;
 /// Frame period target (~60 fps); scene steps are 60/s.
 const FRAME_MS: u64 = 16;
+/// Stats log period.
+const STATS_MS: u64 = 30_000;
 
 pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig) {
     let plan = Plan::DEFAULT;
@@ -72,6 +74,8 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
     let mut sims = SimHost::default();
     let mut live = LiveLayers::default();
     let mut limiter = Limiter::new(cfg.model);
+    // SAFETY: plain heap query.
+    let psram = unsafe { esp_idf_svc::sys::heap_caps_get_total_size(esp_idf_svc::sys::MALLOC_CAP_SPIRAM) } > 0;
     let mut last_key = None;
     let mut last_load = 0.0f32;
     // The last picture actually pushed, so an unchanged frame (static
@@ -102,7 +106,10 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
             let mode = if boot_test {
                 Mode::Test(TestScene::default())
             } else {
-                builder.build(&view, step, unix, setup.as_ref())
+                match builder.build(&view, step, unix, setup.as_ref()) {
+                    m if !psram && needs_psram(&m) => low_memory_notice(),
+                    m => m,
+                }
             };
             let scene = Scene {
                 mode,
@@ -133,13 +140,23 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
             push(&mut hub, &mut enc, &mut limiter, &lut, &canvas, budget, last_load, logic_on_supply);
         }
 
-        if t0 - stats_at >= 30_000 {
+        if t0 - stats_at >= STATS_MS {
             log::info!(
                 "display: {renders} renders in 30 s (avg {} ms), {} buffer flips confirmed by DMA, dim {}/256, budget {budget} mA",
                 render_ms / u64::from(renders.max(1)),
                 Hub75::scanned_frames(),
                 limiter.dim(),
             );
+            // SAFETY: plain queries (NULL = the calling task).
+            let (stack, free, low) = unsafe {
+                use esp_idf_svc::sys;
+                (
+                    sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()),
+                    sys::heap_caps_get_free_size(sys::MALLOC_CAP_INTERNAL),
+                    sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_INTERNAL),
+                )
+            };
+            log::info!("memory: display stack never below {stack} bytes free; internal heap {free} free, {low} at its lowest");
             stats_at = t0;
             renders = 0;
             render_ms = 0;

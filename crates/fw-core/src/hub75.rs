@@ -174,12 +174,10 @@ impl Plan {
     /// Words clocked out per full frame.
     #[must_use]
     pub fn words_per_frame(&self) -> usize {
-        self.chain()
-            .iter()
-            .map(|s| match s {
-                Seg::Data(_) => DATA_WORDS,
-                Seg::Dwell { len, .. } => *len,
-            })
+        // Computed, not summed over `chain()`: that list is ~15 KB, too
+        // much to allocate just for this on a PSRAM-less board.
+        (0..PLANES)
+            .map(|p| self.repeats(p) * SCAN_ROWS * (DATA_WORDS + self.dwell(p)))
             .sum()
     }
 
@@ -348,13 +346,17 @@ impl Encoder {
     }
 
     /// Encode `canvas` through `lut` (gamma, 8 bit -> 8 bit) into `out`
-    /// (`FRAME_WORDS` long).
+    /// (`FRAME_WORDS` long). Every word is written exactly once, with its
+    /// final value, so `out` may be the buffer being scanned out (single
+    /// buffering): the worst case is a torn frame, never a dark one.
     pub fn encode(&self, canvas: &Canvas, lut: &[u8; 256], out: &mut [u16]) {
         assert_eq!(out.len(), FRAME_WORDS);
-        // Control words straight from the layout (no 36 KiB template:
-        // RAM is tight on PSRAM-less boards).
-        for (i, w) in out.iter_mut().enumerate() {
-            *w = Plan::data_control(i / DATA_WORDS, i % DATA_WORDS);
+        // Latch + blank words. Control words come straight from the layout
+        // (no 36 KiB template: RAM is tight on PSRAM-less boards).
+        for (buf, words) in out.chunks_exact_mut(DATA_WORDS).enumerate() {
+            for (col, w) in words.iter_mut().enumerate().skip(WIDTH) {
+                *w = Plan::data_control(buf, col);
+            }
         }
         let dim = u32::from(self.dim);
         let level = |c: u8| ((u32::from(lut[usize::from(c)]) * dim) >> 8) as u8;
@@ -371,7 +373,9 @@ impl Encoder {
                     | spread(g2) << 4
                     | spread(b2) << 5;
                 for p in 0..PLANES {
-                    out[buffer_index(row, p) * DATA_WORDS + col] |= (s >> (8 * p)) as u16 & 0x3f;
+                    let buf = buffer_index(row, p);
+                    out[buf * DATA_WORDS + col] =
+                        Plan::data_control(buf, col) | ((s >> (8 * p)) as u16 & bits::COLOR_MASK);
                 }
             }
         }
@@ -498,6 +502,38 @@ mod tests {
             }
         }
         c
+    }
+
+    #[test]
+    fn words_per_frame_matches_the_chain() {
+        for transition in 3..8 {
+            let plan = Plan { transition, base: 8 };
+            if (0..PLANES).any(|p| plan.dwell(p) > DWELL_WORDS) {
+                continue;
+            }
+            let n: usize = plan
+                .chain()
+                .iter()
+                .map(|s| match s {
+                    Seg::Data(_) => DATA_WORDS,
+                    Seg::Dwell { len, .. } => *len,
+                })
+                .sum();
+            assert_eq!(plan.words_per_frame(), n);
+        }
+    }
+
+    /// Single buffering re-encodes in place: stale contents must not leak.
+    #[test]
+    fn encode_ignores_previous_contents() {
+        let enc = Encoder::new(Plan::DEFAULT, ColorOrder::Rgb);
+        let lut: [u8; 256] = core::array::from_fn(|i| i as u8);
+        let mut canvas = Canvas::default();
+        canvas.px[5] = [200, 3, 77];
+        let (mut a, mut b) = (vec![0u16; FRAME_WORDS], vec![0xffff; FRAME_WORDS]);
+        enc.encode(&canvas, &lut, &mut a);
+        enc.encode(&canvas, &lut, &mut b);
+        assert_eq!(a, b);
     }
 
     #[test]

@@ -43,6 +43,8 @@ pub struct Hub75 {
     bufs: [*mut u16; 2],
     /// Index of the buffer the encoder writes (not being scanned out).
     back: usize,
+    /// One buffer only: encoding happens in the live one.
+    single: bool,
     pub refresh_hz: f32,
 }
 
@@ -54,8 +56,14 @@ impl Hub75 {
     /// frame, so the panel never shows garbage), start refresh.
     pub fn start(pins: &Hub75Pins, clk_div: u8, plan: &Plan, fill: impl Fn(&mut [u16])) -> Result<Self> {
         let bytes = FRAME_WORDS * 2;
+        // Without PSRAM a second buffer + chain (51 KB) doesn't fit next to
+        // Wi-Fi and TLS: encode in place and accept tearing (`encode`
+        // writes each word once, so it never shows a dark frame).
+        // SAFETY: plain heap query.
+        let single = unsafe { sys::heap_caps_get_total_size(sys::MALLOC_CAP_SPIRAM) } == 0;
+        let count = if single { 1 } else { 2 };
         let mut bufs = [core::ptr::null_mut::<u16>(); 2];
-        for b in &mut bufs {
+        for b in &mut bufs[..count] {
             // SAFETY: plain allocation; checked for null below.
             let p = unsafe {
                 sys::heap_caps_aligned_alloc(4, bytes, sys::MALLOC_CAP_DMA | sys::MALLOC_CAP_INTERNAL)
@@ -66,6 +74,10 @@ impl Hub75 {
             // SAFETY: p points to FRAME_WORDS u16s we just allocated.
             fill(unsafe { core::slice::from_raw_parts_mut(p, FRAME_WORDS) });
             *b = p;
+        }
+        if single {
+            bufs[1] = bufs[0];
+            log::info!("HUB75: no PSRAM, single frame buffer");
         }
 
         let cfg = LcdConfig {
@@ -100,7 +112,7 @@ impl Hub75 {
         // SAFETY: dwell points to DWELL_TOTAL u16s we just allocated.
         unsafe { core::slice::from_raw_parts_mut(dwell, DWELL_TOTAL) }.copy_from_slice(&dwell_buffers());
         let chain = plan.chain();
-        for (i, base) in bufs.iter().enumerate() {
+        for (i, base) in bufs[..count].iter().enumerate() {
             let mut ptrs = Vec::with_capacity(chain.len());
             let mut lens = Vec::with_capacity(chain.len());
             for seg in &chain {
@@ -124,7 +136,8 @@ impl Hub75 {
         let pclk = 160_000_000 / u32::from(clk_div);
         Ok(Self {
             bufs,
-            back: 1,
+            back: count - 1,
+            single,
             refresh_hz: plan.refresh_hz(pclk),
         })
     }
@@ -132,13 +145,18 @@ impl Hub75 {
     /// The buffer to encode the next frame into.
     pub fn back_mut(&mut self) -> &mut [u16] {
         // SAFETY: the back buffer is not referenced by the active DMA
-        // chain (guaranteed by `present` waiting for the flip).
+        // chain (guaranteed by `present` waiting for the flip), or, when
+        // `single`, the DMA engine only reads it (tearing, no UB: no
+        // other Rust reference exists).
         unsafe { core::slice::from_raw_parts_mut(self.bufs[self.back], FRAME_WORDS) }
     }
 
     /// Show the back buffer. Waits (< 1 refresh, ~4 ms) until the DMA
     /// engine has switched, so the old front can be reused.
     pub fn present(&mut self) -> bool {
+        if self.single {
+            return true;
+        }
         // SAFETY: plain FFI call.
         let ok = unsafe { hub75_lcd_flip(self.back as i32, 200) };
         // The shim has re-linked the chains either way; on a timeout

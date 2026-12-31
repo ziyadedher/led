@@ -390,6 +390,31 @@ pub const CYCLE: &[&str] = &[
     "starfield", "rain", "fireworks", "life", "physarum", "fluid", "sand", "swarm", "maze",
 ];
 
+/// Simulations that peak at 140-245 KB of heap: they can't run next to
+/// Wi-Fi and TLS on an ESP32 without PSRAM. An allocation failure aborts,
+/// and the saved mode would come straight back after the reboot.
+#[must_use]
+pub fn needs_psram(mode: &Mode) -> bool {
+    matches!(mode, Mode::Physarum(_) | Mode::Rd(_) | Mode::Fluid(_))
+}
+
+/// Shown instead of a [`needs_psram`] scene on a board without it.
+#[must_use]
+pub fn low_memory_notice() -> Mode {
+    use display_core::text::{MarqueeOptions, Rgb, TextEntryColor, TextEntryOptions};
+    let line = |t: &str| TextEntry {
+        text: t.into(),
+        options: TextEntryOptions {
+            color: TextEntryColor::Rgb(Rgb { r: 0xff, g: 0xb8, b: 0x4d }),
+            marquee: MarqueeOptions { speed: 0 },
+        },
+    };
+    Mode::Text(TextScene {
+        entries: ["this scene", "needs more", "memory"].map(line).into(),
+        scroll: 0,
+    })
+}
+
 /// Next mode in [`CYCLE`] after `current` (first entry when `current`
 /// isn't in the cycle, e.g. a gif).
 #[must_use]

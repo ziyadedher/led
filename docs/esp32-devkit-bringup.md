@@ -174,3 +174,17 @@ bars are steady, no crashes.
 * **Current model.** 2500 mA at full white is an estimate; measure it.
 * **Improv over USB-Serial-JTAG** and the WS2812 status LED are written to the
   IDF APIs but untested on a board.
+
+## Online build on a board without PSRAM
+
+Wi-Fi, two TLS connections and the panel share about 320 KB on the N8
+DevKit, so `sdkconfig.defaults.n8` trims Wi-Fi buffers and the firmware
+detects missing PSRAM at boot:
+
+- One HUB75 frame buffer instead of two (saves 51 KB). Fast motion can
+  tear; it can't flicker.
+- Physarum, reaction-diffusion and fluid (140-245 KB each) show "this
+  scene needs more memory". Large gifs may also not fit.
+
+The 30 s stats log prints the display thread's stack margin and the free
+heap. The controller board (8 MB PSRAM) has none of these limits.

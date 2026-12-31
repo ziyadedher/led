@@ -51,6 +51,9 @@ macro_rules! sim_accessor {
             if needs_init {
                 #[allow(clippy::cast_possible_truncation)]
                 let seed = (step as u32) ^ 0x9e37_79b9;
+                // Free the old simulation first: both at once don't fit in
+                // an ESP32's internal RAM.
+                self.state = None;
                 self.state = Some(SimState::$variant($module::State::new(cfg, seed)));
                 self.last_step = step;
             }
