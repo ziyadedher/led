@@ -110,7 +110,9 @@ case "$cmd" in
         build
         bl="$(bootloader)"
         [ -n "$bl" ] || { echo "ERROR: bootloader.bin not found under firmware/target" >&2; exit 1; }
-        args=(--chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" --bootloader "$bl")
+        # otadata says which slot to boot. After a wireless update that's the
+        # other one, and the image written here would never run.
+        args=(--chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" --bootloader "$bl" --erase-parts otadata)
         # No monitor when there's no terminal to show it on.
         [ -t 1 ] && args+=(--monitor)
         [ -n "$port" ] && args+=(--port "$port")

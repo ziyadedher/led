@@ -68,11 +68,12 @@ pub fn run_updates(shared: Arc<Shared>, settings: Arc<Mutex<Settings>>, variant:
     loop {
         if shared.wifi_up.load(Ordering::Relaxed) {
             shared.network_busy.store(true, Ordering::Relaxed);
+            let began = now_ms();
             std::thread::sleep(SETTLE);
             match check_and_install(&shared, &settings, variant) {
                 Ok(false) => log::info!("ota: up to date ({})", fw_core::VERSION),
                 Ok(true) => {
-                    log::info!("ota: update installed, rebooting");
+                    log::info!("ota: update installed in {} s, rebooting", (now_ms() - began) / 1000);
                     restart();
                 }
                 Err(e) => log::warn!("ota: {e:#}"),
@@ -119,7 +120,8 @@ fn check_and_install(shared: &Shared, settings: &Mutex<Settings>, variant: &str)
     http.close();
     let mut verifier = ImageVerifier::new(&m).context("manifest hash")?;
     let mut ota = EspOta::new()?;
-    let mut update = ota.initiate_update()?;
+    // Erase only what the image needs; the size is enforced below.
+    let mut update = ota.initiate_update_with_known_size(m.size as usize)?;
     let written = http
         .stream(&m.url, |chunk| {
             verifier.update(chunk).map_err(|e| anyhow::anyhow!("{e:?}"))?;
