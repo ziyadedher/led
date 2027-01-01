@@ -65,6 +65,7 @@ export default function DebugShapesPage() {
     let raf = 0;
     let liveRenderer: WasmRenderer | null = null;
     (async () => {
+      if (typeof window === "undefined") return; // see utils/matrix/wasm.ts
       const mod = await import("wasm-sim");
       if (cancelled) return;
       const r = new mod.Renderer(PANEL, PANEL);
