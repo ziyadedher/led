@@ -147,14 +147,32 @@ pub fn dns_reply(query: &[u8], ip: [u8; 4]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Whether a disconnect reason means the network refused the password:
+/// MIC failure, 4-way handshake timeout, 802.1X / auth / handshake fail.
+#[must_use]
+pub fn password_rejected(reason: u16) -> bool {
+    matches!(reason, 14 | 15 | 23 | 202 | 204)
+}
+
+/// The line under the setup QR code: what went wrong, then what to do.
+#[must_use]
+pub fn setup_note(ap: &str, portal: &str, ssid: &str, reason: u16) -> String {
+    let problem = match reason {
+        0 => String::new(),
+        r if password_rejected(r) => format!("Wrong password for {ssid}. "),
+        201 | 210..=212 => format!("Can't find {ssid}. "),
+        _ => format!("Can't join {ssid}. "),
+    };
+    format!("{problem}Scan to set up Wi-Fi, or join {ap} and open {portal}")
+}
+
 /// What to tell the person at the portal after a failed join, from the
 /// 802.11 / ESP-IDF disconnect reason code.
 #[must_use]
 pub fn join_failure(ssid: &str, reason: u16) -> Option<String> {
     Some(match reason {
         0 => return None,
-        // MIC failure, 4-way handshake timeout, 802.1X/auth/handshake fail.
-        14 | 15 | 23 | 202 | 204 => format!("{ssid} rejected the password. Check it and try again."),
+        r if password_rejected(r) => format!("{ssid} rejected the password. Check it and try again."),
         // No AP found (201, and 210-212: security or signal mismatch).
         201 | 210..=212 => format!("Couldn't find {ssid}. It has to be a 2.4 GHz network in range."),
         r => format!("Couldn't join {ssid} (code {r}). Try again."),
@@ -422,6 +440,8 @@ mod tests {
         assert_eq!(join_failure("home", 0), None);
         assert!(join_failure("home", 15).unwrap().contains("password"));
         assert!(join_failure("home", 201).unwrap().contains("2.4 GHz"));
+        assert_eq!(setup_note("AP", "1.2.3.4", "", 0), "Scan to set up Wi-Fi, or join AP and open 1.2.3.4");
+        assert!(setup_note("AP", "1.2.3.4", "home", 15).starts_with("Wrong password for home. Scan"));
         assert!(join_failure("home", 8).unwrap().contains("code 8"));
     }
 

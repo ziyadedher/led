@@ -129,7 +129,9 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
    over a panel, or a new one to create it), then
    `just fw-flash panel=<name>` (Supabase URL/key come from sops/tofu, as for
    the Pi). On first boot there are no Wi-Fi credentials, so the panel shows
-   **WIFI SETUP / LED-Setup-XXXX / 192.168.71.1**. Join that network with a
+   a **QR code** (scan it with a phone camera to join
+   `LED-Setup-XXXX`; the setup page then opens by itself), with the same
+   details, or why the last join failed, scrolling underneath. Join that network with a
    phone, open `http://192.168.71.1/`, choose your Wi-Fi, enter the password
    (and the panel name, prefilled), Connect. The panel reboots.
    - Status LED: amber blinking (connecting), amber double blink (Wi-Fi up,

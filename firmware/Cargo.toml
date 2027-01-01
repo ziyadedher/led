@@ -49,3 +49,6 @@ remote_component = { name = "espressif/led_strip", version = "3" }
 # Own workspace: the firmware builds for xtensa with build-std, so it
 # stays out of the host workspace in ../Cargo.toml.
 [workspace]
+# The Xtensa LLVM backend crashes (SIGILL) on this crate at opt-level 3.
+[profile.release.package.qrcodegen]
+opt-level = "s"

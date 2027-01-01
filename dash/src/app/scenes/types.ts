@@ -94,6 +94,7 @@ export type Mode =
         color: { r: number; g: number; b: number };
         ssid: string;
         portal_url: string;
+        note?: string | null;
       };
     };
 

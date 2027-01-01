@@ -421,6 +421,7 @@ fn read_setup_marker() -> Option<SetupScene> {
         },
         ssid,
         portal_url,
+        note: None,
     })
 }
 
@@ -1004,6 +1005,7 @@ mod tests {
             color: Rgb { r: 1, g: 2, b: 3 },
             ssid: "led-setup".into(),
             portal_url: "10.42.0.1".into(),
+            note: None,
         };
         let mut frame = FrameState::default();
         assert!(matches!(

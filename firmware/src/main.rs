@@ -22,7 +22,7 @@ mod sync_task;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use display_core::{setup::SetupScene, text::Rgb};
@@ -39,12 +39,14 @@ use esp_idf_svc::{
         EspWifi, WifiDriver, WifiEvent,
     },
 };
-use fw_core::{power::BudgetConfig, provision::{ap_ssid, join_failure}};
+use fw_core::{power::BudgetConfig, provision::{ap_ssid, join_failure, password_rejected, setup_note}};
 
 use crate::shared::{now_ms, Channels, Shared};
 
 /// Station connect attempts before the setup AP opens alongside.
 const STA_TRIES_BEFORE_PORTAL: u32 = 3;
+/// How long setup opened by hand waits for a phone before giving up.
+const ASKED_SETUP_TIMEOUT: Duration = Duration::from_secs(300);
 
 fn spawn(name: &'static core::ffi::CStr, core: Core, prio: u8, stack: usize, f: impl FnOnce() + Send + 'static) {
     ThreadSpawnConfiguration {
@@ -235,12 +237,17 @@ fn main() -> Result<()> {
     let mut portal = None;
     let mut failures = 0u32;
     let mut started = false;
+    // Setup opened with the knob: until then, don't rejoin the saved network.
+    let mut asked_until: Option<Instant> = None;
 
     loop {
+        if shared.want_setup.swap(false, Ordering::Relaxed) {
+            asked_until = Some(Instant::now() + ASKED_SETUP_TIMEOUT);
+        }
         let want_portal = creds.is_none()
             || panel_name.is_empty()
             || failures >= STA_TRIES_BEFORE_PORTAL
-            || shared.want_setup.swap(false, Ordering::Relaxed)
+            || asked_until.is_some()
             || portal.is_some();
 
         if want_portal && portal.is_none() {
@@ -273,7 +280,13 @@ fn main() -> Result<()> {
             shared.panel.lock().unwrap().setup = Some(SetupScene {
                 color: Rgb { r: 0xff, g: 0xb8, b: 0x4d },
                 ssid: ap_name.clone(),
-                portal_url: "192.168.71.1".into(),
+                portal_url: provision::PORTAL_IP.to_string(),
+                note: Some(setup_note(
+                    &ap_name,
+                    &provision::PORTAL_IP.to_string(),
+                    creds.as_ref().map_or("", |c| c.0.as_str()),
+                    if asked_until.is_some() { 0 } else { provision::LAST_DISCONNECT.load(Ordering::Relaxed) },
+                )),
             });
             bump(&shared);
         }
@@ -283,6 +296,15 @@ fn main() -> Result<()> {
             std::thread::sleep(Duration::from_secs(1));
             continue;
         };
+
+        if let Some(until) = asked_until {
+            if Instant::now() < until || provision::portal_clients() > 0 {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            // Nobody came: back to the saved network.
+            asked_until = None;
+        }
 
         if !wifi.is_connected().unwrap_or(false) {
             // Joining moves the radio to the router's channel, which would
@@ -301,6 +323,14 @@ fn main() -> Result<()> {
             match wifi.connect().and_then(|()| wifi.wait_netif_up()) {
                 Ok(()) => {
                     failures = 0;
+                    if portal.is_some() {
+                        // The network came back while setup was open. A
+                        // restart closes setup and frees its memory.
+                        log::info!("wifi: joined {ssid:?}; restarting to leave setup");
+                        std::thread::sleep(Duration::from_millis(200));
+                        // SAFETY: plain FFI.
+                        unsafe { esp_idf_svc::sys::esp_restart() };
+                    }
                     let ip = wifi.wifi().sta_netif().get_ip_info().map(|i| i.ip.to_string()).unwrap_or_default();
                     log::info!("wifi: up, IP {ip}");
                     shared.wifi_up.store(true, Ordering::Relaxed);
@@ -316,6 +346,11 @@ fn main() -> Result<()> {
                         log::warn!("wifi: {why} (reason {reason})");
                     }
                     log::warn!("wifi: connect failed: {e}");
+                    // A refused password won't fix itself: ask right away.
+                    if password_rejected(reason) && portal.is_none() {
+                        failures = failures.max(STA_TRIES_BEFORE_PORTAL);
+                        continue;
+                    }
                     std::thread::sleep(Duration::from_secs(u64::from(failures.min(6)) * 5));
                 }
             }
