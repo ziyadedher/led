@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show every scene on a real panel and report speed, memory and restarts.
 
-    scripts/fw-soak.py PANEL [--dwell SECONDS] [--port /dev/ttyACM1]
+    scripts/fw-soak.py PANEL [--only sky,fx] [--dwell SECONDS] [--port /dev/ttyACM1]
 
 Drives the panel through the dashboard's database, like a person would, and
 reads the firmware's log over USB (the lines come from firmware/src/stats.rs).
@@ -100,24 +100,29 @@ def main():
     args = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     args.add_argument("panel")
     args.add_argument("--dwell", type=float, default=2, help="seconds on each scene (default 2)")
+    args.add_argument("--only", help="comma-separated modes, e.g. sky,fx")
     args.add_argument("--port", default=next(iter(glob.glob("/dev/serial/by-id/*Espressif*")), None))
     args = args.parse_args()
     if not args.port:
         sys.exit("no ESP32 found on USB; pass --port")
+
+    scenes = [s for s in SCENES if not args.only or s[0] in args.only.split(",")]
+    if not scenes:
+        sys.exit("no such scene")
 
     panel, log = Panel(args.panel), Log(args.port)
     before = panel.scene()
     missing, lowest, block, stacks = [], None, None, ""
     print(f"{'scene':18} {'fps':>4} {'render avg/max ms':>18} {'encode ms':>10}")
     try:
-        panel.show(*SCENES[0])
+        panel.show(*scenes[0])
         for _ in log.lines(3):  # drop whatever was showing before
             pass
         # The firmware reports a scene when the next one replaces it.
-        for i, (mode, config) in enumerate(SCENES):
+        for i, (mode, config) in enumerate(scenes):
             label = " ".join([mode, *config.values()])
             time.sleep(args.dwell)
-            nxt = SCENES[i + 1] if i + 1 < len(SCENES) else ("test", {})
+            nxt = scenes[i + 1] if i + 1 < len(scenes) else ("test", {})
             panel.show(*nxt)
             seen = False
             for line in log.lines(TIMEOUT_S):

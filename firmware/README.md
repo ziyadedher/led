@@ -37,19 +37,20 @@ don't matter on a 16 MB part.
 LCD_CAM in i8080 mode clocks a 16-bit word per PCLK: R1 G1 B1 R2 G2 B2,
 address A-E, LAT and OE are data bits, CLK is the write strobe. GDMA walks a
 **circular** descriptor list forever, so refresh needs no CPU, no interrupts
-and can't be disturbed by Wi-Fi, flash writes or slow scenes. Frames are
-double buffered (2 x 32 KiB in internal SRAM); the render thread encodes into
-the back buffer and the flip re-links the chains at a frame boundary, waiting
-for the *new* chain's EOF before reusing the old buffer.
+and can't be disturbed by Wi-Fi, flash writes or slow scenes. With PSRAM,
+frames are double buffered (2 x 35 KB in internal SRAM): the render thread
+encodes into the back buffer and the flip re-links the chains at a frame
+boundary, waiting for the *new* chain's EOF before reusing the old buffer.
+Without PSRAM there's one buffer, encoded in place: it can tear, not flicker.
 
-Colour is 8-bit binary-coded modulation per channel after gamma. Planes 0-3
-are shown once with OE windows of 7/14/28/56 words; planes 4-7 are shown
-2/4/8/16 times with the full 56-word window by pointing several descriptors at
-the same buffer (no extra memory). That's 34 row slots x 32 rows x 64 words =
-69 632 words per frame: **~230 Hz at the default 16 MHz PCLK** (`LED_HUB75_CLK_DIV=10`),
-~144 Hz at 10 MHz, ~287 Hz at 20 MHz. OE is blanked for 4 words around the
-latch and the address change (anti-ghosting). Global current capping shortens
-every OE window instead of touching pixel values, so it keeps all 8 bits.
+Each row is sent with the LEDs off, latched, given 2 us to settle on the new
+address, then lit while nothing but CLK moves. That order is what the Pi 5
+driver does; lighting a row while shifting the next one made a real panel
+black out on busy patterns. Colour is 8-bit binary-coded modulation after
+gamma, with the bright planes split over the frame: **~129 Hz at the default
+16 MHz PCLK** (`LED_HUB75_CLK_DIV=10`). The details and the reasons are at the
+top of `crates/fw-core/src/hub75.rs`. Current capping scales the
+gamma-corrected values.
 
 Prior art and credit: the LCD_CAM register setup, the "colour + control bits in
 one DMA word" layout, the LSB/MSB transition-bit trick and the double-buffer
@@ -130,15 +131,17 @@ pattern) and set `LED_PANEL_FULL_WHITE_MA`.
 ## Configuration
 
 Build-time environment (never committed; `scripts/fw.sh` fills the Supabase
-ones from sops/tofu like the Pi tooling):
+ones from `dash/.env.local`, else sops/tofu):
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | - | Unset = offline bring-up image |
 | `LED_PANEL` | - | `panels.name` to sync as (NVS / portal overrides) |
-| `LED_BOARD` | `devkitc` | `devkitc` (WS2812 status LED, no CC sense) or `rev0.1` |
+| `LED_BOARD` | `devkitc` | `devkitc`, `devkitc-v1.0` (E on GPIO21) or `rev0.1` |
+| `LED_FLASH` | `16mb` | `8mb` for a DevKitC N8 (no PSRAM); read by `scripts/fw.sh` |
 | `LED_COLOR_ORDER` | `RGB` | Panel channel order (`RBG`, `GRB`, `BGR`, ...) |
 | `LED_HUB75_CLK_DIV` | `10` | PCLK = 160 MHz / div (10 = 16 MHz; try 16 if jumper wires glitch) |
+| `LED_HUB75_DRIVE` | `1` | GPIO drive strength 0-3; 3 is noisy enough to crash a jumper-wired DevKit |
 | `LED_GAMMA` | `2.2` | |
 | `LED_SUPPLY_MA` | `4000` | Budget when CC can't tell |
 | `LED_PANEL_FULL_WHITE_MA` | `2500` | Current model, see above |
@@ -154,16 +157,17 @@ dash ships to every browser) but no panel name.
 
 Credentials and the panel name live in NVS (namespace `led`).
 
-* **SoftAP portal.** With no credentials, no panel name, three failed connects,
-  or an 8 s knob hold, the panel opens an open AP `LED-Setup-XXXX` and shows
-  its name and `192.168.71.1` on the matrix. Join it, open
-  `http://192.168.71.1/`, pick the network, type the password and the panel
-  name. The panel saves and reboots.
+* **Setup network.** With no credentials, no panel name, a refused password,
+  three failed connects, or an 8 s knob hold, the panel opens the open network
+  `LED-Setup-XXXX` and shows a QR code that joins it, with the reason
+  scrolling underneath. The phone opens the setup page by itself (or go to
+  `http://192.168.71.1/`): pick the network, type the password. The panel
+  saves and reboots. Setup also ends by itself when the saved network returns.
 * **Improv Serial** on the USB console (the DevKit's "USB" port), so ESP Web
   Tools or later the dash (Web Serial) can provision right after flashing.
   Deviation from the spec: the device reports success once the credentials
   are saved and then reboots, rather than after a test connection; bad
-  credentials land in the portal after three failed attempts.
+  credentials land back in setup.
 
 ## OTA
 
@@ -189,6 +193,7 @@ enabled), not espflash's bundled one.
 ```sh
 just fw-test        # host tests + clippy + xtensa type-check
 just fw-build       # full firmware build (needs espup's `esp` toolchain)
+just fw-soak PANEL  # show every scene on a real panel: speed, memory, restarts
 ```
 
 `fw-core` has ~90 unit and property tests, including:
@@ -196,8 +201,8 @@ just fw-build       # full firmware build (needs espup's `esp` toolchain)
 * the optimised encoder vs a from-the-spec reference encoder (proptest over
   random frames, gamma and dim), plus a golden hash of the DMA layout;
 * encode -> simulated panel decode round trip: every pixel's light output is
-  exactly 7 x its gamma-corrected value at full brightness, and dimming stays
-  within rounding of the ideal;
+  proportional to its gamma-corrected value, and no data line moves while LEDs
+  are lit;
 * BCM plane weights, blanking around latch/address changes, refresh rate;
 * the sync machine driven end to end with PostgREST/Realtime fixtures shaped
   like the real schema and dash writes (`tests/fixtures`): boot, small vs full

@@ -14,7 +14,7 @@
 //!   - per-pixel spatial fields that never change for a panel size
 //!     (tunnel angle/depth, radial distance) live in `OnceLock`s.
 
-use crate::frames::kit::{grid, Batch};
+use crate::frames::kit::{floori, grid, log2_approx, Batch, PowTable};
 use core::f32::consts::PI;
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
@@ -116,7 +116,7 @@ const fn sin_const(x: f32) -> f32 {
 #[allow(clippy::cast_sign_loss)]
 #[allow(clippy::cast_precision_loss)]
 fn sin_turns(t: f32) -> f32 {
-    let p = (t - t.floor()) * 256.0;
+    let p = (t - floori(t) as f32) * 256.0;
     let i = (p as usize).min(255);
     let f = p - i as f32;
     SIN_F[i] + (SIN_F[i + 1] - SIN_F[i]) * f
@@ -153,9 +153,9 @@ const NOISE_PERIOD: f64 = 256.0;
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::cast_sign_loss)]
 fn vnoise(x: f32, seed: u32) -> f32 {
-    let xf = x.floor();
-    let i = (xf as i64).rem_euclid(256) as u32;
-    let f = x - xf;
+    let xi = floori(x);
+    let i = xi.rem_euclid(256) as u32;
+    let f = x - xi as f32;
     let sf = f * f * (3.0 - 2.0 * f);
     let a = rand01(i.wrapping_add(seed.wrapping_mul(0x0100_0193)));
     let b = rand01(((i + 1) % 256).wrapping_add(seed.wrapping_mul(0x0100_0193)));
@@ -227,10 +227,11 @@ where
         let ang = if top { -angle } else { angle } / (2.0 * PI) + 0.5;
         let u = tp.depth + scroll;
         let v = (ang + rot) * 8.0; // 8 angular checker sectors
-        let cell = ((u.floor() as i64) + (v.floor() as i64)) & 1;
+        let ui = floori(u);
+        let cell = (ui + floori(v)) & 1;
         // Soft gradient inside each depth cell sells the motion even
         // between cell flips.
-        let ramp = u - u.floor();
+        let ramp = u - ui as f32;
         let base = if cell == 0 {
             0.34 + 0.10 * ramp
         } else {
@@ -276,8 +277,11 @@ where
     let cy = (h as f32 - 1.0) * 0.5;
     let inv = 1.6 / (w.min(h) as f32 * 0.5);
 
+    let glow = PowTable::new(0.55);
+    // z² + c sends z and -z to the same point, so the picture is
+    // symmetric about the center: compute half, draw each pixel twice.
     let mut px = Batch::new(canvas);
-    for y in 0..h {
+    for y in 0..h.div_ceil(2) {
         let zi0 = (y as f32 - cy) * inv;
         for x in 0..w {
             let mut zr = (x as f32 - cx) * inv;
@@ -296,17 +300,16 @@ where
             let val = if i >= MAX_ITER {
                 0.0
             } else {
-                let nu = (i as f32 + 1.0 - (r2.ln() * 0.5).max(1.0).ln() / core::f32::consts::LN_2)
-                    .max(0.0);
+                let half_ln = log2_approx(r2) * (0.5 * core::f32::consts::LN_2);
+                let nu = (i as f32 + 1.0 - log2_approx(half_ln.max(1.0))).max(0.0);
                 // Compress toward the bright end so even fast-escape
                 // "dust" phases of the orbit glow like a nebula
                 // instead of going black.
-                (nu / 22.0).clamp(0.0, 1.0).powf(0.55)
+                glow.at(nu * (1.0 / 22.0))
             };
-            px.push(Pixel(
-                Point::new(x as i32, y as i32),
-                lut_shade(&pal, val),
-            ));
+            let color = lut_shade(&pal, val);
+            px.push(Pixel(Point::new(x as i32, y as i32), color));
+            px.push(Pixel(Point::new((w - 1 - x) as i32, (h - 1 - y) as i32), color));
         }
     }
     px.finish()
@@ -441,7 +444,7 @@ where
     let t = time_s(step, scene.speed);
     let hf = h as f32;
 
-    // Per curtain and column: crest position, tail length, peak. Pixels
+    // Per curtain and column: crest position, 1 / tail length, peak. Pixels
     // are then summed on the fly rather than in a 16 KB field.
     let mut columns: Vec<[(f32, f32, f32); CURTAINS.len()]> = vec![Default::default(); w];
     for (k, c) in CURTAINS.iter().enumerate() {
@@ -458,29 +461,33 @@ where
                 + 0.35 * vnoise(xf * c.freq * 2.3 + d1, c.seed ^ 0x5555);
             let shimmer = 0.45 + 0.55 * vnoise(xf * c.freq * 1.6 + d2, c.seed ^ 0xAAAA);
             let top = hf * (c.base + c.amp * n);
-            column[k] = (top, (hf * c.tail).max(1.0), c.gain * shimmer);
+            column[k] = (top, 1.0 / (hf * c.tail).max(1.0), c.gain * shimmer);
         }
     }
 
+    let glow = PowTable::new(0.85);
     let mut px = Batch::new(canvas);
     for y in 0..h {
         for (x, column) in columns.iter().enumerate() {
             let mut a = 0.0f32;
-            for &(top, tail, peak) in column {
+            for &(top, inv_tail, peak) in column {
                 let d = y as f32 - top;
                 // Soft top over ~2.5 px, quadratic tail below the
                 // crest — the classic curtain profile.
                 let b = if d < 0.0 {
-                    (1.0 + d / 2.5).max(0.0)
+                    (1.0 + d * (1.0 / 2.5)).max(0.0)
                 } else {
-                    let fall = (1.0 - d / tail).max(0.0);
+                    let fall = (1.0 - d * inv_tail).max(0.0);
                     fall * fall
                 };
                 a += peak * b;
             }
             // Crests of overlapping curtains push into the palette's hot
             // band; the body sits mid-LUT (teal/green for Aurora).
-            let val = (a * 0.62).min(1.0).powf(0.85);
+            let val = match a * 0.62 {
+                v if v <= 0.0 => 0.0, // most of the sky: skip the powf
+                v => glow.at(v),
+            };
             px.push(Pixel(Point::new(x as i32, y as i32), lut_shade(&pal, val)));
         }
     }
@@ -499,11 +506,9 @@ const BH_RING_R: f32 = 6.2;
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_sign_loss)]
 fn splat(acc: &mut [Vec<f32>], w: usize, h: usize, x: f32, y: f32, b: f32) {
-    let x0 = x.floor();
-    let y0 = y.floor();
-    let fx = x - x0;
-    let fy = y - y0;
-    let (xi, yi) = (x0 as i64, y0 as i64);
+    let (xi, yi) = (floori(x), floori(y));
+    let fx = x - xi as f32;
+    let fy = y - yi as f32;
     for (dx, dy, wgt) in [
         (0, 0, (1.0 - fx) * (1.0 - fy)),
         (1, 0, fx * (1.0 - fy)),
@@ -537,6 +542,7 @@ where
     let r_out = (w.max(h) as f32) * 0.66; // spawn just past the rim
     let r_in = 2.6; // disappears inside the void
 
+    let inspiral = PowTable::new(0.55);
     let mut acc = grid(w, h);
     for i in 0..BH_PARTICLES {
         let hsh = hash_u32(i.wrapping_mul(0x9E37_79B1));
@@ -569,8 +575,8 @@ where
             let q = 1.0 - p;
             // Radius plunges with dr/dp → ∞ at the center; angular
             // rate diverges the same way (frame-dragging look).
-            let r = r_in + (r_out - r_in) * q.powf(0.55);
-            let theta = theta0 + dir * (0.6 * p + 0.9 * -(q + 0.04).ln());
+            let r = r_in + (r_out - r_in) * inspiral.at(q);
+            let theta = theta0 + dir * (0.6 * p - 0.9 * core::f32::consts::LN_2 * log2_approx(q + 0.04));
             let x = cx + r * cos_turns(theta);
             let y = cy + r * sin_turns(theta);
             // Brightness rises as the particle accelerates inward;
@@ -580,23 +586,26 @@ where
         }
     }
 
+    // Thin photon ring + faint disk haze, and the event horizon that
+    // masks everything to black: fixed, so one quadrant (the rest
+    // mirrors it) as (ring, haze, mask).
+    let fixed = |x: usize, y: usize| {
+        let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+        let r = (dx * dx + dy * dy).sqrt();
+        let ring = (1.0 - (r - BH_RING_R).abs() / 1.5).max(0.0);
+        let haze = 0.05 * (1.0 - r / 30.0).max(0.0).powi(2);
+        (ring * ring * 0.85, haze, smoothstep(BH_VOID_R - 1.0, BH_VOID_R + 0.6, r))
+    };
     let mut px = Batch::new(canvas);
-    for y in 0..h {
-        let dy = y as f32 - cy;
-        for x in 0..w {
-            let dx = x as f32 - cx;
-            let r = (dx * dx + dy * dy).sqrt();
-            // Thin photon ring + faint disk haze, then the event
-            // horizon masks everything to black.
-            let ring = (1.0 - (r - BH_RING_R).abs() / 1.5).max(0.0);
-            let haze = 0.05 * (1.0 - r / 30.0).max(0.0).powi(2);
-            let void = smoothstep(BH_VOID_R - 1.0, BH_VOID_R + 0.6, r);
-            let a = acc[y][x] + ring * ring * 0.85 + haze;
-            let val = a.min(1.0).sqrt() * void;
-            px.push(Pixel(
-                Point::new(x as i32, y as i32),
-                lut_shade(&pal, val),
-            ));
+    for y in 0..h.div_ceil(2) {
+        for x in 0..w.div_ceil(2) {
+            let (ring, haze, void) = fixed(x, y);
+            let (mx, my) = (w - 1 - x, h - 1 - y);
+            for (x, y) in [(x, y), (mx, y), (x, my), (mx, my)] {
+                let a = acc[y][x] + ring + haze;
+                let val = if void > 0.0 { a.min(1.0).sqrt() * void } else { 0.0 };
+                px.push(Pixel(Point::new(x as i32, y as i32), lut_shade(&pal, val)));
+            }
         }
     }
     px.finish()
