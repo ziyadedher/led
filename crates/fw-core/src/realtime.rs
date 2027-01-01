@@ -6,6 +6,11 @@
 //! A `postgres_changes` event nudges sync, which re-pulls via PostgREST;
 //! our own heartbeat writes are filtered out so they don't cost a probe.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 use crate::live::{self, LiveEvent};
@@ -72,72 +77,118 @@ pub enum Frame {
     Ignore,
 }
 
+/// A frame's outer fields, borrowed from the text. Every row change (our
+/// own 30 s heartbeat included) arrives with the full row and its column
+/// list; as a `Value` tree that takes tens of KB, which ran a board
+/// without PSRAM out of memory. So only the needed fields are picked out.
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    event: Cow<'a, str>,
+    #[serde(borrow, default, rename = "ref")]
+    reference: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    payload: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct ChangePayload<'a> {
+    #[serde(borrow)]
+    data: Change<'a>,
+}
+
+#[derive(Deserialize)]
+struct Change<'a> {
+    #[serde(borrow, rename = "type")]
+    kind: Cow<'a, str>,
+    #[serde(borrow)]
+    table: Cow<'a, str>,
+    #[serde(borrow, default)]
+    record: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    old_record: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct Stamp<'a> {
+    #[serde(borrow)]
+    last_updated: Cow<'a, str>,
+}
+
+#[derive(Deserialize)]
+struct Reply<'a> {
+    #[serde(borrow)]
+    status: Cow<'a, str>,
+}
+
 #[must_use]
 pub fn classify(text: &str, held_last_updated: &str) -> Frame {
-    let Ok(v) = serde_json::from_str::<Value>(text) else {
+    let Ok(f) = serde_json::from_str::<Envelope>(text) else {
         return Frame::Ignore;
     };
-    match v.get("event").and_then(Value::as_str) {
-        Some("broadcast") => live::parse_broadcast(&v).map_or(Frame::Ignore, Frame::Live),
-        Some("postgres_changes") => {
-            if is_last_seen_only(&v) || is_panel_update_at(&v, held_last_updated) {
-                Frame::Ignore
-            } else {
-                Frame::Nudge
+    match &*f.event {
+        "broadcast" => serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|v| live::parse_broadcast(&v))
+            .map_or(Frame::Ignore, Frame::Live),
+        "postgres_changes" => {
+            let change = f
+                .payload
+                .and_then(|p| serde_json::from_str::<ChangePayload>(p.get()).ok())
+                .map(|p| p.data);
+            match change {
+                Some(c)
+                    if c.kind == "UPDATE"
+                        && c.table == "panels"
+                        && (is_at(&c, held_last_updated) || is_last_seen_only(&c)) =>
+                {
+                    Frame::Ignore
+                }
+                _ => Frame::Nudge,
             }
         }
-        Some("phx_error" | "phx_close") => Frame::Trouble,
-        Some("phx_reply") => {
-            let status = v.pointer("/payload/status").and_then(Value::as_str);
-            let is_join = v.get("ref").and_then(Value::as_str) == Some("1");
-            if is_join && status == Some("error") {
-                Frame::Trouble
-            } else {
-                Frame::Ignore
-            }
+        "phx_error" | "phx_close" => Frame::Trouble,
+        "phx_reply" if f.reference.as_deref() == Some("1") => {
+            let refused = f
+                .payload
+                .and_then(|p| serde_json::from_str::<Reply>(p.get()).ok())
+                .is_some_and(|r| r.status == "error");
+            if refused { Frame::Trouble } else { Frame::Ignore }
         }
         _ => Frame::Ignore,
     }
 }
 
-/// UPDATE of `panels` whose new `last_updated` equals the one held
-/// (heartbeat, driver_version): nothing sync fetches changed.
-fn is_panel_update_at(v: &Value, held: &str) -> bool {
-    let Some(data) = v.pointer("/payload/data") else {
-        return false;
-    };
-    if data.get("type").and_then(Value::as_str) != Some("UPDATE")
-        || data.get("table").and_then(Value::as_str) != Some("panels")
-        || held.is_empty()
-    {
-        return false;
-    }
-    data.pointer("/record/last_updated")
-        .and_then(Value::as_str)
-        .is_some_and(|new| crate::time::parse_timestamp(new).is_some() && same_instant(new, held))
+/// The row's `last_updated` equals the one held (heartbeat,
+/// driver_version): nothing sync fetches changed.
+fn is_at(c: &Change, held: &str) -> bool {
+    !held.is_empty()
+        && c.record
+            .and_then(|r| serde_json::from_str::<Stamp>(r.get()).ok())
+            .is_some_and(|new| {
+                crate::time::parse_timestamp(&new.last_updated).is_some()
+                    && same_instant(&new.last_updated, held)
+            })
 }
 
-/// UPDATE of `panels` where only `last_seen` differs (needs REPLICA
-/// IDENTITY FULL to ever trigger; harmless otherwise).
-fn is_last_seen_only(v: &Value) -> bool {
-    let Some(data) = v.pointer("/payload/data") else {
+/// Only `last_seen` differs (needs REPLICA IDENTITY FULL to ever trigger;
+/// harmless otherwise).
+fn is_last_seen_only(c: &Change) -> bool {
+    type Row<'a> = BTreeMap<Cow<'a, str>, &'a RawValue>;
+    // The default replica identity sends just the key: skip the work.
+    let Some(old) = c.old_record.filter(|o| o.get().contains("\"last_seen\"")) else {
         return false;
     };
-    if data.get("type").and_then(Value::as_str) != Some("UPDATE")
-        || data.get("table").and_then(Value::as_str) != Some("panels")
-    {
-        return false;
-    }
-    let (Some(rec), Some(old)) = (
-        data.get("record").and_then(Value::as_object),
-        data.get("old_record").and_then(Value::as_object),
+    let (Some(Ok(new)), Ok(old)) = (
+        c.record.map(|r| serde_json::from_str::<Row>(r.get())),
+        serde_json::from_str::<Row>(old.get()),
     ) else {
         return false;
     };
-    let differing: Vec<&str> = rec
+    let differing: Vec<&str> = new
         .iter()
-        .filter(|(k, val)| old.get(*k) != Some(*val))
-        .map(|(k, _)| k.as_str())
+        .filter(|(k, v)| old.get(*k).map(|o| o.get()) != Some(v.get()))
+        .map(|(k, _)| &**k)
         .collect();
     differing == ["last_seen"]
 }
@@ -221,6 +272,19 @@ mod tests {
         assert_eq!(classify(&echo, ""), Frame::Nudge);
         let entry = fixture("realtime_entries_insert.json");
         assert_eq!(classify(&entry, HELD), Frame::Nudge);
+    }
+
+    #[test]
+    fn only_last_seen_changed_is_ignored_with_full_replica_identity() {
+        let msg = |seen: &str, brightness: &str| {
+            format!(
+                r#"{{"event":"postgres_changes","ref":null,"payload":{{"data":{{"type":"UPDATE","table":"panels",
+                "record":{{"id":"p","brightness":{brightness},"last_seen":"{seen}"}},
+                "old_record":{{"id":"p","brightness":1,"last_seen":"a"}}}}}}}}"#
+            )
+        };
+        assert_eq!(classify(&msg("b", "1"), HELD), Frame::Ignore);
+        assert_eq!(classify(&msg("b", "2"), HELD), Frame::Nudge);
     }
 
     #[test]

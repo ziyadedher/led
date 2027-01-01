@@ -7,6 +7,7 @@
 //! All timing is integer step counters at the nominal 60 steps/s —
 //! an hourglass fill window of N minutes is exactly `N * 3600` steps.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -346,7 +347,7 @@ pub fn render<D>(state: &State, cfg: &SandConfig, canvas: &mut D) -> Result<(), 
 where
     D: DrawTarget<Color = Rgb888> + OriginDimensions,
 {
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity(state.filled as usize + 1);
+    let mut px = Batch::new(canvas);
 
     // Faint spout dot while pouring — grains drawn later overwrite it.
     if state.phase == Phase::Filling {
@@ -375,5 +376,5 @@ where
             px.push(Pixel(Point::new(x as i32, y as i32), scale(base, q8)));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }

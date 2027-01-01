@@ -262,6 +262,51 @@ impl Frame {
     }
 }
 
+/// A zeroed `w` × `h` grid, one allocation per row: a 16 KB block every
+/// frame fails on a fragmented small heap long before memory runs out.
+pub(crate) fn grid(w: usize, h: usize) -> Vec<Vec<f32>> {
+    vec![vec![0.0; w]; h]
+}
+
+/// Pixels on their way to the canvas, sent [`Batch::SIZE`] at a time. A
+/// full-frame `Vec<Pixel>` is 48 KB, more than an ESP32 without PSRAM has
+/// left next to Wi-Fi. Order is kept, so later pixels still win.
+pub(crate) struct Batch<'a, D: DrawTarget<Color = Rgb888>> {
+    canvas: &'a mut D,
+    px: Vec<Pixel<Rgb888>>,
+    /// First drawing error, reported by [`Batch::finish`].
+    result: Result<(), D::Error>,
+}
+
+impl<'a, D: DrawTarget<Color = Rgb888>> Batch<'a, D> {
+    const SIZE: usize = 128;
+
+    pub(crate) fn new(canvas: &'a mut D) -> Self {
+        Self { canvas, px: Vec::with_capacity(Self::SIZE), result: Ok(()) }
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, pixel: Pixel<Rgb888>) {
+        self.px.push(pixel);
+        if self.px.len() == Self::SIZE {
+            self.send();
+        }
+    }
+
+    fn send(&mut self) {
+        if self.result.is_ok() {
+            self.result = self.canvas.draw_iter(self.px.drain(..));
+        } else {
+            self.px.clear();
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> Result<(), D::Error> {
+        self.send();
+        self.result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -20,6 +20,7 @@
 //! would be black is simply not drawn (the dispatcher pre-clears the
 //! canvas, and dim LED noise reads worse than true black).
 
+use crate::frames::kit::Batch;
 use core::f32::consts::PI;
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
@@ -125,7 +126,7 @@ where
         ((xr * s + yr * c) * 65536.0) as i32 + drift_v,
     );
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((w * h) as usize);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let (mut u, mut v) = (u_row, v_row);
         for x in 0..w {
@@ -140,7 +141,7 @@ where
         u_row -= dvdx;
         v_row += dudx;
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── twister ──────────────────────────────────────────────────────
@@ -190,7 +191,7 @@ where
     let t_spin = phase(step, speed, TWIST_SPIN);
     let t_bend = phase(step, speed, TWIST_BEND);
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((h * (2 * half + 2)) as usize);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let a = t_spin
             + y * TWIST_PER_ROW
@@ -215,7 +216,7 @@ where
             }
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── copper ───────────────────────────────────────────────────────
@@ -289,7 +290,7 @@ where
         }
     }
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::new();
+    let mut px = Batch::new(canvas);
     for (y, acc) in rows.iter().enumerate() {
         if acc[0] + acc[1] + acc[2] < 9 {
             continue; // imperceptible — keep the background black
@@ -303,7 +304,7 @@ where
             px.push(Pixel(Point::new(x, y as i32), c));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── moiré ────────────────────────────────────────────────────────
@@ -355,7 +356,7 @@ where
     let inv_ring = 1.0 / RING_SPACING;
     let tri = |t: f32| 1.0 - (2.0 * t - 1.0).abs();
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((w * h / 2) as usize);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let dy1 = (y as f32 - f1y) * (y as f32 - f1y);
         let dy2 = (y as f32 - f2y) * (y as f32 - f2y);
@@ -377,7 +378,7 @@ where
             px.push(Pixel(Point::new(x, y), rgb(lut[idx])));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── kefrens ──────────────────────────────────────────────────────
@@ -428,7 +429,7 @@ where
     // The classic persistent raster line — carried row to row,
     // rebuilt from black each frame.
     let mut line: Vec<[u8; 3]> = vec![[0; 3]; w as usize];
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((w * h) as usize);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let x_fp = cx_fp
             + ((i32::from(sin_fp(y * KEF_K1 + t1)) * amp1) >> 10)
@@ -447,7 +448,7 @@ where
             px.push(Pixel(Point::new(x as i32, y), rgb(*c)));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── sine tables ──────────────────────────────────────────────────

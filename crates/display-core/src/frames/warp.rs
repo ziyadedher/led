@@ -15,6 +15,7 @@
 //! f64 and folded onto the noise lattice's exact period *before*
 //! narrowing to f32, so precision is independent of uptime.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -144,7 +145,7 @@ where
     let mut f1 = Noise2::new(SEED_F1);
     let mut f2 = Noise2::new(SEED_F2);
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((w * h) as usize);
+    let mut px = Batch::new(canvas);
 
     for y in 0..h {
         // Inner (warp) fBm sweeps an unwarped row, so the lattice y
@@ -179,7 +180,7 @@ where
         }
     }
 
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// `f32::clamp` propagates NaN, and the driver feeds raw persisted

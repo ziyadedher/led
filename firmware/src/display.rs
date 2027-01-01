@@ -80,7 +80,8 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
     let mut last_load = 0.0f32;
     // The last picture actually pushed, so an unchanged frame (static
     // scenes, the clock between ticks) doesn't re-encode or touch DMA.
-    let mut shown: Vec<[u8; 3]> = Vec::new();
+    // (A hash, not a 12 KB copy: RAM is tight without PSRAM.)
+    let mut shown = None;
     let started = now_ms();
     let mut stats_at = started;
     let mut renders = 0u32;
@@ -129,9 +130,10 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
             last_load = lut.linear_load(&canvas.px);
             let want_dim = limiter.model.max_dim(budget, last_load).min(DIM_FULL);
             let frozen = option_env!("LED_FREEZE") == Some("1") && !boot_test && t0.saturating_sub(started) > BOOT_TEST_MS + 500;
-            if !frozen && (canvas.px != shown || limiter.dim() != want_dim) {
+            let picture = Some(picture_hash(&canvas.px));
+            if !frozen && (picture != shown || limiter.dim() != want_dim) {
                 push(&mut hub, &mut enc, &mut limiter, &lut, &canvas, budget, last_load, logic_on_supply);
-                shown.clone_from(&canvas.px);
+                shown = picture;
             }
             shared.frames.fetch_add(1, Ordering::Relaxed);
         } else if limiter.dim() != limiter.model.max_dim(budget, last_load).min(DIM_FULL) {
@@ -157,6 +159,19 @@ pub fn run(shared: Arc<Shared>, live_rx: Receiver<LiveEvent>, cfg: DisplayConfig
                 )
             };
             log::info!("memory: display stack never below {stack} bytes free; internal heap {free} free, {low} at its lowest");
+            let stacks: Vec<String> = [c"main", c"sync", c"realtime", c"controls", c"improv", c"websocket_task"]
+                .iter()
+                .filter_map(|n| {
+                    // SAFETY: NUL-terminated name; NULL (no such task) is skipped.
+                    unsafe {
+                        let h = esp_idf_svc::sys::xTaskGetHandle(n.as_ptr());
+                        (!h.is_null()).then(|| {
+                            format!("{} {}", n.to_string_lossy(), esp_idf_svc::sys::uxTaskGetStackHighWaterMark(h))
+                        })
+                    }
+                })
+                .collect();
+            log::info!("memory: unused stack: {}", stacks.join(", "));
             stats_at = t0;
             renders = 0;
             render_ms = 0;
@@ -186,4 +201,11 @@ fn push(
     if !hub.present() {
         log::warn!("HUB75 flip timed out (DMA stalled?)");
     }
+}
+
+/// FNV-1a over whole pixels: tells changed frames from unchanged ones.
+fn picture_hash(px: &[[u8; 3]]) -> u64 {
+    px.iter().fold(0xcbf2_9ce4_8422_2325, |h, &[r, g, b]| {
+        (h ^ u64::from(u32::from_le_bytes([r, g, b, 0]))).wrapping_mul(0x0100_0000_01b3)
+    })
 }

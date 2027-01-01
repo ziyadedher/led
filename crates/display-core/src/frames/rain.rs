@@ -4,6 +4,7 @@
 //! whole effect is a pure function of `(scene, step)` with no
 //! caller-side state.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +132,7 @@ where
     // (~30 px/s) at speed 1, so a stream crosses the panel in ~2 s.
     let fall_q8 = (speed * 128.0) as u64;
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::new();
+    let mut px = Batch::new(canvas);
     for x in 0..size.width {
         let h = hash2(x, SALT_COLUMN);
         // Per-column speed multiplier, 0.5–1.5× in Q8.
@@ -183,5 +184,5 @@ where
             ));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }

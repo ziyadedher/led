@@ -15,6 +15,7 @@
 //! and wasm sim stay in lockstep. All randomness is integer-hash
 //! based (no RNG, no clock), as in `physarum`/`fire`.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -281,7 +282,7 @@ pub fn render<D>(state: &State, cfg: &RdConfig, canvas: &mut D) -> Result<(), D:
 where
     D: DrawTarget<Color = Rgb888> + OriginDimensions,
 {
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity(CELLS / 2);
+    let mut px = Batch::new(canvas);
     for (i, &v) in state.v.iter().enumerate() {
         if v < V_CUTOFF {
             continue; // unlit beats dim noise on LEDs
@@ -290,5 +291,5 @@ where
         let p = Point::new((i % W) as i32, (i / W) as i32);
         px.push(Pixel(p, shade(cfg.color, t)));
     }
-    canvas.draw_iter(px)
+    px.finish()
 }

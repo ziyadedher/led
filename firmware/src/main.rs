@@ -155,7 +155,7 @@ fn main() -> Result<()> {
             encoder_steps: cfg.encoder_steps,
             offline,
         };
-        spawn(c"controls", Core::Core0, 10, 8 * 1024, move || controls::run(shared, tx, ccfg));
+        spawn(c"controls", Core::Core0, 10, 5 * 1024, move || controls::run(shared, tx, ccfg));
     }
 
     if ota::pending_verify() {
@@ -172,7 +172,7 @@ fn main() -> Result<()> {
             "ESP32-S3".to_string(),
             if panel_name.is_empty() { "LED panel".to_string() } else { panel_name.clone() },
         ];
-        spawn(c"improv", Core::Core0, 4, 6 * 1024, move || provision::run_improv(settings, info, provisioned));
+        spawn(c"improv", Core::Core0, 4, 4 * 1024, move || provision::run_improv(settings, info, provisioned));
     }
 
     if online {
@@ -183,12 +183,12 @@ fn main() -> Result<()> {
         };
         let s = shared.clone();
         let (nudge_rx, patch_rx) = (ch.nudge_rx, ch.patch_rx);
-        spawn(c"sync", Core::Core0, 8, 16 * 1024, move || sync_task::run(s, sync_cfg, nudge_rx, patch_rx));
+        spawn(c"sync", Core::Core0, 8, 12 * 1024, move || sync_task::run(s, sync_cfg, nudge_rx, patch_rx));
 
         let s = shared.clone();
         let (url, key) = (cfg.supabase_url.to_string(), cfg.anon_key.to_string());
         let (ntx, ltx) = (ch.nudge_tx.clone(), ch.live_tx.clone());
-        spawn(c"realtime", Core::Core0, 7, 10 * 1024, move || realtime::run(s, url, key, ntx, ltx));
+        spawn(c"realtime", Core::Core0, 7, 7 * 1024, move || realtime::run(s, url, key, ntx, ltx));
     }
 
     if let Some(pk) = cfg.ota_pubkey {

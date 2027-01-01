@@ -8,6 +8,7 @@
 //! integer-hash derived from (seed, index, tick) — driver and wasm
 //! sim step identically.
 
+use crate::frames::kit::{grid, Batch};
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +89,7 @@ pub struct Boid {
 
 pub struct State {
     pub boids: Vec<Boid>,
-    pub trail: Vec<f32>,
+    pub trail: Vec<Vec<f32>>,
     seed: u32,
     tick: u64,
 }
@@ -110,7 +111,7 @@ impl State {
                 }
             })
             .collect();
-        Self { boids, trail: vec![0.0; SIZE * SIZE], seed, tick: 0 }
+        Self { boids, trail: grid(SIZE, SIZE), seed, tick: 0 }
     }
 
     /// True when `cfg` doesn't require a rebuild of the state.
@@ -138,7 +139,7 @@ impl State {
         self.tick = self.tick.wrapping_add(1);
         let t = self.tick;
 
-        for cell in &mut self.trail {
+        for cell in self.trail.iter_mut().flatten() {
             *cell *= keep;
             if *cell < TRAIL_FLOOR {
                 *cell = 0.0;
@@ -260,7 +261,7 @@ impl State {
                 b.vy = -b.vy.abs();
             }
 
-            self.trail[b.y as usize * SIZE + b.x as usize] = 1.0;
+            self.trail[b.y as usize][b.x as usize] = 1.0;
         }
     }
 }
@@ -283,11 +284,10 @@ where
 
     // Trail ramp: black → color·KNEE over the lower half, then up to
     // full color — keeps comet tails readable without washing out.
-    let mut px = Vec::with_capacity(w * h / 4 + state.boids.len());
+    let mut px = Batch::new(canvas);
     for y in 0..h {
-        let row = y * SIZE;
         for x in 0..w {
-            let v = state.trail[row + x];
+            let v = state.trail[y][x];
             if v < TRAIL_FLOOR {
                 continue;
             }
@@ -318,7 +318,7 @@ where
             px.push(Pixel(Point::new(x, y), head));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// `f32::clamp` propagates NaN, and the driver feeds raw persisted

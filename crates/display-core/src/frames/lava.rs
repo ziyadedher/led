@@ -4,6 +4,7 @@
 //! `step` (per-blob phases from integer hashes), so there's no
 //! caller-side state and driver/sim render identically.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -121,10 +122,10 @@ where
     // bounded to a disc of radius CUTOFF·r — beyond it the (shifted)
     // term is zero — so the divide-heavy inner loop only touches
     // pixels near a blob instead of blob_count × the whole panel.
-    let mut field = vec![0.0_f32; w * h];
-    for i in 0..count {
-        accumulate(&mut field, w, h, &blob(i, count, t, wf, hf, scale));
-    }
+    // One row at a time: a whole field is 16 KB, too much beside Wi-Fi on
+    // an ESP32 without PSRAM.
+    let blobs: Vec<Blob> = (0..count).map(|i| blob(i, count, t, wf, hf, scale)).collect();
+    let mut field = vec![0.0_f32; w];
 
     // Color mapping, precomputed once per frame. `low` is the bottom
     // of the goo transition band: below it the pixel is flat fluid
@@ -147,11 +148,13 @@ where
     );
     let fluid = Rgb888::new(scene.glow.r, scene.glow.g, scene.glow.b);
 
-    let mut px = Vec::with_capacity(w * h);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
-        let row = y * w;
-        for x in 0..w {
-            let f = field[row + x];
+        field.fill(0.0);
+        for b in &blobs {
+            accumulate(&mut field, y, h, b);
+        }
+        for (x, &f) in field.iter().enumerate() {
             let color = if f >= THRESHOLD {
                 let hot = ((f - THRESHOLD) * hot_inv).min(1.0) * HOT_MAX;
                 Rgb888::new(
@@ -173,7 +176,7 @@ where
             px.push(Pixel(Point::new(x as i32, y as i32), color));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// One blob's per-frame constants: center, radius² (field strength),
@@ -219,39 +222,40 @@ fn blob(i: u32, count: u32, t: f64, w: f32, h: f32, scale: f32) -> Blob {
     }
 }
 
-/// Add one blob's field contribution: r² / (d² + 1) − tail, clamped
+/// Add one blob's contribution to row `y` of the field: r² / (d² + 1) − tail, clamped
 /// at zero. Iteration is restricted to the cutoff *disc* (per-row
 /// x-span from one sqrt) — on the Pi Zero W the f32 divide is the hot
 /// op, so the win is touching ~πR² pixels per blob instead of w×h.
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_sign_loss)]
-fn accumulate(field: &mut [f32], w: usize, h: usize, b: &Blob) {
+fn accumulate(field: &mut [f32], y: usize, h: usize, b: &Blob) {
+    let (w, y) = (field.len() as i32, y as i32);
     let cut = b.cut2.sqrt();
     let y0 = ((b.cy - cut) as i32).max(0);
     let y1 = ((b.cy + cut) as i32).min(h as i32 - 1);
-    for y in y0..=y1 {
-        let dy = y as f32 - b.cy;
-        let dy2 = dy * dy;
-        let rem = b.cut2 - dy2;
-        if rem <= 0.0 {
-            continue;
+    if !(y0..=y1).contains(&y) {
+        return;
+    }
+    let dy = y as f32 - b.cy;
+    let dy2 = dy * dy;
+    let rem = b.cut2 - dy2;
+    if rem <= 0.0 {
+        return;
+    }
+    let half = rem.sqrt();
+    let x0 = ((b.cx - half) as i32).max(0);
+    let x1 = ((b.cx + half) as i32).min(w - 1);
+    if x0 > x1 {
+        return;
+    }
+    let mut dx = x0 as f32 - b.cx;
+    for cell in &mut field[x0 as usize..=x1 as usize] {
+        let f = b.r2 / (dx * dx + dy2 + 1.0) - b.tail;
+        if f > 0.0 {
+            *cell += f;
         }
-        let half = rem.sqrt();
-        let x0 = ((b.cx - half) as i32).max(0);
-        let x1 = ((b.cx + half) as i32).min(w as i32 - 1);
-        if x0 > x1 {
-            continue;
-        }
-        let row = y as usize * w;
-        let mut dx = x0 as f32 - b.cx;
-        for cell in &mut field[row + x0 as usize..=row + x1 as usize] {
-            let f = b.r2 / (dx * dx + dy2 + 1.0) - b.tail;
-            if f > 0.0 {
-                *cell += f;
-            }
-            dx += 1.0;
-        }
+        dx += 1.0;
     }
 }
 

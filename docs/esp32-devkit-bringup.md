@@ -187,6 +187,8 @@ detects missing PSRAM at boot:
   tear; it can't flicker.
 - Physarum, reaction-diffusion and fluid (140-245 KB each) show "this
   scene needs more memory". Large gifs may also not fit.
+- Every other scene stays under 24 KB, in blocks under 12 KB
+  (`crates/fw-core/tests/memory.rs` enforces it). Cycling all of them
+  online left at least 47 KB free.
 
-The 30 s stats log prints the display thread's stack margin and the free
-heap. The controller board (8 MB PSRAM) has none of these limits.
+The 30 s stats log prints each thread's unused stack and the free heap. The controller board (8 MB PSRAM) has none of these limits.

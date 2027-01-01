@@ -122,20 +122,26 @@ fn name(a: SortAlgorithm) -> &'static str {
 
 /* ─── op log ───────────────────────────────────────────────────── */
 
-const OP_CMP: u32 = 0;
-const OP_SWAP: u32 = 1;
-const OP_SET: u32 = 2;
+const OP_CMP: u16 = 0;
+const OP_SWAP: u16 = 1;
+const OP_SET: u16 = 2;
 
-fn op(kind: u32, a: usize, b: usize) -> u32 {
-    #[allow(clippy::cast_possible_truncation)]
-    let (a, b) = (a as u32 & 0xff, b as u32 & 0xff);
-    kind << 16 | b << 8 | a
+/// One logged operation in 16 bits (kind 2, b 7, a 7): indices are below
+/// [`N`] and values at most `N`, and a full log is thousands long.
+#[allow(clippy::cast_possible_truncation)]
+fn op(kind: u16, a: usize, b: usize) -> u16 {
+    kind << 14 | (b as u16 & 0x7f) << 7 | (a as u16 & 0x7f)
+}
+
+/// `(kind, a, b)` of a logged operation.
+fn decode(op: u16) -> (u16, usize, usize) {
+    (op >> 14, usize::from(op & 0x7f), usize::from(op >> 7 & 0x7f))
 }
 
 /// Runs an algorithm on a scratch copy, logging every operation.
 struct Rec {
     a: [u8; N],
-    ops: Vec<u32>,
+    ops: Vec<u16>,
 }
 
 impl Rec {
@@ -361,13 +367,13 @@ pub struct State {
     phase: Phase,
     phase_steps: u32,
     values: [u8; N],
-    ops: Vec<u32>,
+    ops: Vec<u16>,
     pos: usize,
     /// Q8 ops per step for the current playback.
     rate_q8: u32,
     acc: u32,
     /// Most recent op, for highlights.
-    last: Option<u32>,
+    last: Option<u16>,
 }
 
 impl State {
@@ -421,7 +427,7 @@ impl State {
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    fn load(&mut self, ops: Vec<u32>, steps: u32) {
+    fn load(&mut self, ops: Vec<u16>, steps: u32) {
         self.rate_q8 = ((ops.len() as u32 * 256) / steps).clamp(48, 64 * 256);
         self.ops = ops;
         self.pos = 0;
@@ -474,8 +480,8 @@ impl State {
         }
     }
 
-    fn apply(&mut self, o: u32) {
-        let (kind, a, b) = (o >> 16, (o & 0xff) as usize, ((o >> 8) & 0xff) as usize);
+    fn apply(&mut self, o: u16) {
+        let (kind, a, b) = decode(o);
         match kind {
             OP_SWAP => self.values.swap(a, b),
             OP_SET => {
@@ -516,10 +522,11 @@ fn ramp(p: SortPalette, v: u8) -> C3 {
 /// computed once with integer dot products against the sin LUT —
 /// no libm atan2, so it's bit-identical everywhere.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn wheel_lut() -> &'static [(u8, u8); N * N] {
-    static LUT: OnceLock<[(u8, u8); N * N]> = OnceLock::new();
+fn wheel_lut() -> &'static [(u8, u8)] {
+    // A `Vec`, so the 8 KB is only taken once the style is used.
+    static LUT: OnceLock<Vec<(u8, u8)>> = OnceLock::new();
     LUT.get_or_init(|| {
-        let mut out = [(255u8, 0u8); N * N];
+        let mut out = vec![(255u8, 0u8); N * N];
         for y in 0..64i32 {
             for x in 0..64i32 {
                 let (dx, dy) = (2 * x - 63, 2 * y - 63); // half-pixel centered, ×2
@@ -550,7 +557,7 @@ where
     let s = state;
     let mut mark = [0u8; N]; // 1 = compared, 2 = written
     if let Some(o) = s.last {
-        let (kind, a, b) = (o >> 16, (o & 0xff) as usize, ((o >> 8) & 0xff) as usize);
+        let (kind, a, b) = decode(o);
         match kind {
             OP_CMP => {
                 mark[a] = 1;
@@ -661,8 +668,8 @@ mod tests {
             assert_eq!(rec.a, want, "{alg:?} failed to sort");
             // Replaying the log on the original reproduces the result.
             let mut replay = a;
-            for o in &rec.ops {
-                let (kind, i, j) = (o >> 16, (o & 0xff) as usize, ((o >> 8) & 0xff) as usize);
+            for &o in &rec.ops {
+                let (kind, i, j) = decode(o);
                 match kind {
                     OP_SWAP => replay.swap(i, j),
                     #[allow(clippy::cast_possible_truncation)]

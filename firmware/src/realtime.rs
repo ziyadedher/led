@@ -65,7 +65,7 @@ fn session(
         crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
         disable_auto_reconnect: true,
         buffer_size: 4096,
-        task_stack: 8192,
+        task_stack: 6144,
         network_timeout_ms: Duration::from_secs(20),
         ..Default::default()
     };
@@ -105,7 +105,8 @@ fn session(
                     let ev = if too_big {
                         WsEvent::TooBig
                     } else {
-                        WsEvent::Text(String::from_utf8_lossy(&partial).into_owned())
+                        // Hand the buffer over instead of copying it.
+                        String::from_utf8(std::mem::take(&mut partial)).map_or(WsEvent::TooBig, WsEvent::Text)
                     };
                     partial.clear();
                     let _ = tx.try_send(ev);

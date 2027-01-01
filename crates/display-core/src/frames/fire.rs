@@ -11,6 +11,7 @@
 //! variation comes from an integer hash (no RNG, no clock), so the
 //! driver and the simulator agree pixel-for-pixel at every step.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -131,7 +132,7 @@ where
         .rem_euclid(f64::from(LATTICE_PERIOD) / f64::from(FREQ_X)) as f32;
     let hf = h as f32;
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity((w * h) as usize);
+    let mut px = Batch::new(canvas);
 
     for y in 0..h {
         // Vertical profile: 1.0 at the bottom row, 0 at
@@ -173,7 +174,7 @@ where
         push_embers(&mut px, &lut, step, w, h, intensity, wind);
     }
 
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// Sparse hash-derived spark particles above the flame tips. Each
@@ -184,8 +185,8 @@ where
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_possible_wrap)]
 #[allow(clippy::cast_sign_loss)]
-fn push_embers(
-    px: &mut Vec<Pixel<Rgb888>>,
+fn push_embers<D: DrawTarget<Color = Rgb888>>(
+    px: &mut Batch<'_, D>,
     lut: &[Rgb888; 256],
     step: usize,
     w: u32,

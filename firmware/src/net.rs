@@ -12,6 +12,9 @@ use esp_idf_svc::{
 };
 use fw_core::sync::{Method as M, Request, Response};
 
+/// Heap left alone when buffering a response.
+const HEAP_RESERVE: usize = 8 * 1024;
+
 /// One keep-alive HTTPS connection (TLS handshakes are the expensive
 /// part on an ESP32), recreated after any error.
 pub struct Http {
@@ -116,6 +119,13 @@ impl Http {
             } else {
                 if body.len() + n > req.max_body {
                     anyhow::bail!("response larger than {} bytes", req.max_body);
+                }
+                // Parsing needs about as much again. Refusing keeps the last
+                // scene up; running out reboots into the same download.
+                // SAFETY: plain heap query.
+                let free = unsafe { esp_idf_svc::sys::heap_caps_get_free_size(esp_idf_svc::sys::MALLOC_CAP_8BIT) };
+                if free < body.len() + HEAP_RESERVE || body.try_reserve(n).is_err() {
+                    anyhow::bail!("response too large for the free memory ({free} bytes left)");
                 }
                 body.extend_from_slice(&buf[..n]);
             }

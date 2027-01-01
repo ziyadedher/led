@@ -16,3 +16,10 @@ CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
 # TLS record buffers are allocated only while in use.
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# 4 KB used in normal running (the 30 s stats log shows the margin).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+# Hardware AES needs DMA bounce buffers per record; when those don't fit
+# the connection drops, and reconnecting costs far more.
+CONFIG_MBEDTLS_HARDWARE_AES=n
+# ~4 KB per connection.
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n
