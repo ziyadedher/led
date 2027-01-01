@@ -31,6 +31,32 @@ build:
 check:
     cargo check --workspace
 
+# tscircuit -> KiCad -> Freerouting -> DRC -> fab files, a STEP model and
+# part positions in hardware/<board>/out. Boards: controller (the ESP32
+# board on the panel) and controls (knob, toggle and light sensor on the
+# case wall). Needs bun, KiCad 10 (kicad-cli + pcbnew Python) and kikit;
+# fetches a pinned Freerouting on first run. Fails on any DRC error or
+# unrouted net.
+# Build, route and check a PCB: controller (~10 min) or controls
+hw-check board="controller":
+    cd hardware/{{ board }} && bun install --frozen-lockfile >/dev/null
+    hardware/tools/check.sh hardware/{{ board }}
+
+# Writes hardware/panel/out/fab (gerbers, BOM, CPL): the file set to upload
+# to JLCPCB. Needs both boards built first.
+# Panelize the controller + controls boards into the one design to order
+hw-panel:
+    hardware/panel/build.sh
+
+# Build the case (hardware/case): STLs and an assembly STEP in
+# hardware/case/out, after fit checks against both boards' 3D models (run
+# `just hw-check controller` and `just hw-check controls` first). Pass
+# --renders to refresh hardware/case/docs/*.png (needs Blender), or
+# --blanks for printable dummy boards (out/blank-*.stl) to test-assemble.
+# Build and check the 3D-printable case
+case *args:
+    cd hardware/case && uv run case.py {{ args }}
+
 # Drop the cached OS image so the next `flash-sd` re-downloads.
 refresh-image-cache:
     rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/led/raspios-lite-{{ arch }}.img.xz"
