@@ -57,6 +57,10 @@ let loading: Promise<WasmModule | null> | null = null;
 
 /** Resolves to the module, or null when WASM is unsupported / failed. */
 export function loadWasm(): Promise<WasmModule | null> {
+  // Browser only. The bundler drops the import from the server build on
+  // this exact check; without it, Turbopack's server-side wasm loader makes
+  // every page's function include all of node_modules (600 MB).
+  if (typeof window === "undefined") return Promise.resolve(null);
   if (loading) return loading;
   if (!wasmSupported()) {
     loading = Promise.resolve(null);
