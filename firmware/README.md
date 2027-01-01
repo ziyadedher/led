@@ -184,6 +184,10 @@ Credentials and the panel name live in NVS (namespace `led`).
    minutes, or on a crash before that, the bootloader goes back to the old
    image, which then skips that version.
 
+An update takes about 3 minutes on the N8 DevKit; the panel keeps drawing but
+shows as offline in the dash. Both paths have run on that board: a good
+update, and a deliberately crashing one that rolled back.
+
 There's no signing key: panels trust HTTPS and this repository, so protect the
 GitHub account. To check a file by hand:
 `gh attestation verify led-firmware-rev0.1-16mb.bin --repo ziyadedher/led`.

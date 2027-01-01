@@ -44,3 +44,8 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# Receive window: the default 5.7 KB made a 3 MB update take 3 minutes,
+# nearly all of it waiting for round trips.
+CONFIG_LWIP_TCP_WND_DEFAULT=17280
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=16

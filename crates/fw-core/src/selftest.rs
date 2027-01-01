@@ -58,7 +58,7 @@ pub fn check_radio(found: usize, strongest_dbm: i8) -> Result<String, String> {
 
 /// PSRAM against what the board should have (`None`: any amount is fine).
 pub fn check_psram(found_kib: usize, expected_mib: Option<usize>, pattern_ok: bool) -> Result<String, String> {
-    let found = format!("{} MB", found_kib.div_ceil(1024));
+    let found = if found_kib == 0 { "none".into() } else { format!("{} MB", found_kib.div_ceil(1024)) };
     match expected_mib {
         // The heap reports slightly less than the chip's size.
         Some(want) if found_kib < want * 1024 * 9 / 10 => Err(format!("{found}, expected {want} MB")),
