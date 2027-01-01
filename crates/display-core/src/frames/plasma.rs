@@ -22,8 +22,8 @@
 //! never accumulated floats — identical on wasm32 and ARM, and no
 //! precision drift at large step counts.
 
+use crate::frames::kit::Batch;
 use core::f32::consts::PI;
-use std::sync::OnceLock;
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
@@ -147,38 +147,35 @@ where
         .map(|d| sin_fp(d as i32 * fd + t3))
         .collect();
 
-    // Radial term: distance-from-center in quarter pixels (cached —
-    // it never changes for a panel size), then a per-radius sine
-    // table so the inner loop stays multiplication-free. The `- t4`
-    // makes this field drift opposite the others, which is what
-    // gives plasma its "breathing" interference look.
-    let radial = cached_radial(size.width, size.height);
-    let radial: &[u16] = match radial {
-        RadialRef::Cached(r) => r,
-        RadialRef::Owned(ref r) => r,
-    };
+    // Radial term: distance-from-center in quarter pixels (one
+    // quadrant; the rest mirrors it), then a per-radius sine table so
+    // the inner loop stays multiplication-free. The `- t4` makes this
+    // field drift opposite the others, which is what gives plasma its
+    // "breathing" interference look.
+    let radial = radial_quadrant(w, h);
+    let qw = w.div_ceil(2);
     let max_rq = radial.iter().copied().max().unwrap_or(0) as usize;
     let s4: Vec<i16> = (0..=max_rq)
         .map(|rq| sin_fp(((rq as i32 * fr) >> 2) - t4))
         .collect();
 
     // Sum ∈ [-4096, 4096] (four Q10 sines) → palette index 0..=255.
-    let mut px = Vec::with_capacity(w * h);
-    let mut i = 0;
+    let mut px = Batch::new(canvas);
     for y in 0..h {
+        let qy = if y < h / 2 { h - 1 - y } else { y } - h / 2;
         let row = i32::from(s2[y]);
         for x in 0..w {
+            let qx = if x < w / 2 { w - 1 - x } else { x } - w / 2;
             let sum = i32::from(s1[x])
                 + row
                 + i32::from(s3[x + y])
-                + i32::from(s4[radial[i] as usize]);
+                + i32::from(s4[radial[qy * qw + qx] as usize]);
             let idx = ((sum + 4096) >> 5).min(255) as usize;
             let [r, g, b] = pal[idx];
             px.push(Pixel(Point::new(x as i32, y as i32), Rgb888::new(r, g, b)));
-            i += 1;
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// `f32::clamp` propagates NaN, and the driver feeds raw persisted
@@ -198,36 +195,20 @@ fn sin_fp(phase: i32) -> i16 {
     SIN_LUT[((phase >> 8) & 0xFF) as usize]
 }
 
-/* ─── radial distance cache ──────────────────────────────────────── */
+/* ─── radial distance ────────────────────────────────────────────── */
 
-enum RadialRef {
-    Cached(&'static [u16]),
-    Owned(Vec<u16>),
-}
-
-/// Distance-from-center per pixel in quarter-pixel units. Cached for
-/// the first panel size seen (in practice the only one — panels are
-/// 64×64); any other size falls back to a per-frame build.
-fn cached_radial(w: u32, h: u32) -> RadialRef {
-    static RADIAL: OnceLock<(u32, u32, Vec<u16>)> = OnceLock::new();
-    let cached = RADIAL.get_or_init(|| (w, h, build_radial(w, h)));
-    if cached.0 == w && cached.1 == h {
-        RadialRef::Cached(&cached.2)
-    } else {
-        RadialRef::Owned(build_radial(w, h))
-    }
-}
-
+/// Distance-from-center in quarter-pixel units for the bottom-right
+/// quadrant, row-major, `w.div_ceil(2)` wide.
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_sign_loss)]
-fn build_radial(w: u32, h: u32) -> Vec<u16> {
+fn radial_quadrant(w: usize, h: usize) -> Vec<u16> {
     let cx = (w as f32 - 1.0) * 0.5;
     let cy = (h as f32 - 1.0) * 0.5;
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
+    let mut out = Vec::with_capacity(w.div_ceil(2) * h.div_ceil(2));
+    for y in h / 2..h {
         let dy = y as f32 - cy;
-        for x in 0..w {
+        for x in w / 2..w {
             let dx = x as f32 - cx;
             // IEEE sqrt is correctly rounded, so this is identical
             // on the wasm sim and the ARM driver.

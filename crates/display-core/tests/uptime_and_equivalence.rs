@@ -117,6 +117,7 @@ fn every_mode() -> Vec<(String, Mode)> {
                 color: ORANGE,
                 ssid: "led-setup-a-rather-long-ssid".into(),
                 portal_url: "http://10.42.0.1/".into(),
+                note: None,
             }),
         ),
         ("boot".into(), Mode::Boot(display_core::boot::BootScene::default())),

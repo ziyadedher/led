@@ -14,6 +14,7 @@
 //! index (and the `SimHost` seed), so driver and simulator agree
 //! frame-for-frame.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -254,7 +255,7 @@ where
     let w = (size.width as usize).min(N);
     let h = (size.height as usize).min(N);
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity(w * h);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let row = y * N;
         for x in 0..w {
@@ -268,7 +269,7 @@ where
             px.push(Pixel(Point::new(x as i32, y as i32), Rgb888::new(r, g, b)));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /// sqrt-gamma channel map; dye is kept in [0, 1] by the sim but the

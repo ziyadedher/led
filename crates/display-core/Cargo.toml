@@ -9,6 +9,8 @@ embedded-graphics.workspace = true
 # of Arc-wrapped Mode payloads, the trick that lets the driver's
 # cache hand out cheap Arc clones instead of 720KB Vec memcpys.
 serde = { workspace = true, features = ["rc"] }
+qrcodegen = "1.8"
 
 [dev-dependencies]
+rqrr = { version = "0.12", default-features = false }
 serde_json.workspace = true

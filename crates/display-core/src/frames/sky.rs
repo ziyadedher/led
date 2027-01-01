@@ -9,6 +9,7 @@
 //! derives from `SkyTime` alone, so the driver (chrono::Utc) and the
 //! dash sim (Date.getUTC*) render the identical frame.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -161,7 +162,6 @@ fn wrap180(x: f64) -> f64 {
 
 /* ─── shared pixel plumbing ───────────────────────────────────── */
 
-type Px = Vec<Pixel<Rgb888>>;
 
 /// Linear-ish RGB accumulator in f32; clamps on conversion out.
 #[derive(Clone, Copy)]
@@ -196,7 +196,7 @@ impl C {
     }
 }
 
-fn push(px: &mut Px, x: i32, y: i32, w: i32, h: i32, c: C) {
+fn push<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, x: i32, y: i32, w: i32, h: i32, c: C) {
     if x >= 0 && x < w && y >= 0 && y < h {
         px.push(Pixel(Point::new(x, y), c.rgb888()));
     }
@@ -267,7 +267,7 @@ where
     let jd = julian_day(scene.now);
     let utc_hours = f64::from(scene.now.hour) + f64::from(scene.now.minute) / 60.0;
 
-    let mut px: Px = Vec::with_capacity((w * h) as usize);
+    let mut px = Batch::new(canvas);
     match scene.face {
         SkyFace::Moon => face_moon(&mut px, w, h, base, jd, lat, step),
         SkyFace::Sun => face_sun(&mut px, w, h, base, jd, utc_hours, lat, lon),
@@ -275,7 +275,7 @@ where
             face_terminator(&mut px, w, h, base, jd, utc_hours, lat, lon, step);
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── face 1: moon ─────────────────────────────────────────────────
@@ -288,7 +288,7 @@ where
 
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_possible_truncation)]
-fn face_moon(px: &mut Px, w: i32, h: i32, base: C, jd: f64, lat: f64, step: usize) {
+fn face_moon<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, w: i32, h: i32, base: C, jd: f64, lat: f64, step: usize) {
     let cx = (w as f32 - 1.0) / 2.0;
     let cy = (h as f32 - 1.0) / 2.0;
     let r = (w.min(h) as f32) * 0.36; // ≈23px → 46px disc at 64×64
@@ -384,7 +384,7 @@ fn face_moon(px: &mut Px, w: i32, h: i32, base: C, jd: f64, lat: f64, step: usiz
 #[allow(clippy::cast_sign_loss)]
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::similar_names)]
-fn face_sun(px: &mut Px, w: i32, h: i32, base: C, jd: f64, utc_hours: f64, lat: f64, lon: f64) {
+fn face_sun<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, w: i32, h: i32, base: C, jd: f64, utc_hours: f64, lat: f64, lon: f64) {
     let (decl, eot_min) = solar_coords(jd);
     // Local apparent solar hour: 12.0 = sun due south/north (transit).
     let solar_now = (utc_hours + lon / 15.0 + eot_min / 60.0).rem_euclid(24.0);
@@ -588,8 +588,8 @@ fn is_land(x: usize, y: usize) -> bool {
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::too_many_arguments)]
-fn face_terminator(
-    px: &mut Px,
+fn face_terminator<D: DrawTarget<Color = Rgb888>>(
+    px: &mut Batch<'_, D>,
     w: i32,
     h: i32,
     base: C,

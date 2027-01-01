@@ -14,8 +14,8 @@
 //!   - per-pixel spatial fields that never change for a panel size
 //!     (tunnel angle/depth, radial distance) live in `OnceLock`s.
 
+use crate::frames::kit::{grid, Batch};
 use core::f32::consts::PI;
-use std::sync::OnceLock;
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 
@@ -164,54 +164,36 @@ fn vnoise(x: f32, seed: u32) -> f32 {
 
 /* ─── tunnel ─────────────────────────────────────────────────────── */
 
-/// Per-pixel polar LUT entry: angle in turns, depth ∝ 1/r in checker
-/// cells, and the center-hole fade.
+/// Polar coordinates of one pixel: angle above the horizontal axis
+/// (radians), depth ∝ 1/r in checker cells, and the center-hole fade.
+#[derive(Clone, Copy)]
 struct TunnelPx {
-    ang: f32,
+    elevation: f32,
     depth: f32,
     fade: f32,
 }
 
-/// Cached for the first panel size seen (panels are 64×64); other
-/// sizes rebuild per frame.
-fn cached_tunnel(w: u32, h: u32) -> TunnelRef {
-    static LUT: OnceLock<(u32, u32, Vec<TunnelPx>)> = OnceLock::new();
-    let cached = LUT.get_or_init(|| (w, h, build_tunnel(w, h)));
-    if cached.0 == w && cached.1 == h {
-        TunnelRef::Cached(&cached.2)
-    } else {
-        TunnelRef::Owned(build_tunnel(w, h))
-    }
-}
-
-enum TunnelRef {
-    Cached(&'static [TunnelPx]),
-    Owned(Vec<TunnelPx>),
-}
-
+/// The bottom-right quadrant, by row. The other
+/// three mirror it, so this is rebuilt every frame (1/4 of the `atan2`s)
+/// instead of keeping a full 48 KB table for good.
 #[allow(clippy::cast_precision_loss)]
-fn build_tunnel(w: u32, h: u32) -> Vec<TunnelPx> {
+fn tunnel_quadrant(w: usize, h: usize) -> Vec<Vec<TunnelPx>> {
     let cx = (w as f32 - 1.0) * 0.5;
     let cy = (h as f32 - 1.0) * 0.5;
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        let dy = y as f32 - cy;
-        for x in 0..w {
-            let dx = x as f32 - cx;
-            let r = (dx * dx + dy * dy).sqrt().max(0.75);
-            // Angle quantized only by f32 — far beyond the 256
-            // angular steps needed for a smooth radial rush.
-            let ang = dy.atan2(dx) / (2.0 * PI) + 0.5;
-            // Depth in checker-cell units; 20/r gives ~5 visible
-            // rings between the hole and the panel edge.
-            let depth = 20.0 / r;
-            // Dark hole in the middle, plus a mild brightening
-            // toward the viewer (panel edge).
-            let fade = smoothstep(2.5, 12.0, r) * (0.62 + 0.38 * (r / 26.0).min(1.0));
-            out.push(TunnelPx { ang, depth, fade });
+    let pixel = |x: usize, y: usize| {
+        let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+        let r = (dx * dx + dy * dy).sqrt().max(0.75);
+        TunnelPx {
+            elevation: dy.atan2(dx),
+            // Depth in checker-cell units; 20/r gives ~5 visible rings
+            // between the hole and the panel edge.
+            depth: 20.0 / r,
+            // Dark hole in the middle, plus a mild brightening toward
+            // the viewer (panel edge).
+            fade: smoothstep(2.5, 12.0, r) * (0.62 + 0.38 * (r / 26.0).min(1.0)),
         }
-    }
-    out
+    };
+    (h / 2..h).map(|y| (w / 2..w).map(|x| pixel(x, y)).collect()).collect()
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -233,16 +215,18 @@ where
     let scroll = fold(t * 2.4, 2.0);
     let rot = fold(t * 0.045, 1.0);
 
-    let lut = cached_tunnel(size.width, size.height);
-    let lut: &[TunnelPx] = match lut {
-        TunnelRef::Cached(p) => p,
-        TunnelRef::Owned(ref p) => p,
-    };
-
-    let mut px = Vec::with_capacity(w * h);
-    for (i, tp) in lut.iter().enumerate() {
+    let quadrant = tunnel_quadrant(w, h);
+    let mut px = Batch::new(canvas);
+    for i in 0..w * h {
+        let (x, y) = (i % w, i / w);
+        let (left, top) = (x < w / 2, y < h / 2);
+        let qx = if left { w - 1 - x } else { x } - w / 2;
+        let qy = if top { h - 1 - y } else { y } - h / 2;
+        let tp = quadrant[qy][qx];
+        let angle = if left { PI - tp.elevation } else { tp.elevation };
+        let ang = if top { -angle } else { angle } / (2.0 * PI) + 0.5;
         let u = tp.depth + scroll;
-        let v = (tp.ang + rot) * 8.0; // 8 angular checker sectors
+        let v = (ang + rot) * 8.0; // 8 angular checker sectors
         let cell = ((u.floor() as i64) + (v.floor() as i64)) & 1;
         // Soft gradient inside each depth cell sells the motion even
         // between cell flips.
@@ -254,11 +238,11 @@ where
         };
         let val = base * tp.fade;
         px.push(Pixel(
-            Point::new((i % w) as i32, (i / w) as i32),
+            Point::new(x as i32, y as i32),
             lut_shade(&pal, val),
         ));
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── julia ──────────────────────────────────────────────────────── */
@@ -292,7 +276,7 @@ where
     let cy = (h as f32 - 1.0) * 0.5;
     let inv = 1.6 / (w.min(h) as f32 * 0.5);
 
-    let mut px = Vec::with_capacity(w * h);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let zi0 = (y as f32 - cy) * inv;
         for x in 0..w {
@@ -325,7 +309,7 @@ where
             ));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── chladni ────────────────────────────────────────────────────── */
@@ -396,7 +380,7 @@ where
     let yn1 = chladni_axis(n1, h);
     let ym1 = chladni_axis(m1, h);
 
-    let mut px = Vec::with_capacity(w * h);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         for x in 0..w {
             let a0 = xn0[x] * ym0[y] + xm0[x] * yn0[y];
@@ -415,7 +399,7 @@ where
             ));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── aurora ─────────────────────────────────────────────────────── */
@@ -457,14 +441,16 @@ where
     let t = time_s(step, scene.speed);
     let hf = h as f32;
 
-    let mut acc = vec![0.0f32; w * h];
-    for c in &CURTAINS {
+    // Per curtain and column: crest position, tail length, peak. Pixels
+    // are then summed on the fly rather than in a 16 KB field.
+    let mut columns: Vec<[(f32, f32, f32); CURTAINS.len()]> = vec![Default::default(); w];
+    for (k, c) in CURTAINS.iter().enumerate() {
         // Drift offsets fold onto the noise lattice period in f64 —
         // seamless forever, full precision at any step.
         let d0 = fold(t * c.drift, NOISE_PERIOD);
         let d1 = fold(t * c.drift * 1.73 + 37.0, NOISE_PERIOD);
         let d2 = fold(t * c.drift * 0.61 + 91.0, NOISE_PERIOD);
-        for x in 0..w {
+        for (x, column) in columns.iter_mut().enumerate() {
             let xf = x as f32;
             // Two octaves of value noise shape the curtain's lower
             // edge; a third drives the per-fold brightness shimmer.
@@ -472,9 +458,15 @@ where
                 + 0.35 * vnoise(xf * c.freq * 2.3 + d1, c.seed ^ 0x5555);
             let shimmer = 0.45 + 0.55 * vnoise(xf * c.freq * 1.6 + d2, c.seed ^ 0xAAAA);
             let top = hf * (c.base + c.amp * n);
-            let tail = (hf * c.tail).max(1.0);
-            let peak = c.gain * shimmer;
-            for y in 0..h {
+            column[k] = (top, (hf * c.tail).max(1.0), c.gain * shimmer);
+        }
+    }
+
+    let mut px = Batch::new(canvas);
+    for y in 0..h {
+        for (x, column) in columns.iter().enumerate() {
+            let mut a = 0.0f32;
+            for &(top, tail, peak) in column {
                 let d = y as f32 - top;
                 // Soft top over ~2.5 px, quadratic tail below the
                 // crest — the classic curtain profile.
@@ -484,22 +476,15 @@ where
                     let fall = (1.0 - d / tail).max(0.0);
                     fall * fall
                 };
-                acc[y * w + x] += peak * b;
+                a += peak * b;
             }
+            // Crests of overlapping curtains push into the palette's hot
+            // band; the body sits mid-LUT (teal/green for Aurora).
+            let val = (a * 0.62).min(1.0).powf(0.85);
+            px.push(Pixel(Point::new(x as i32, y as i32), lut_shade(&pal, val)));
         }
     }
-
-    let mut px = Vec::with_capacity(w * h);
-    for (i, &a) in acc.iter().enumerate() {
-        // Crests of overlapping curtains push into the palette's hot
-        // band; the body sits mid-LUT (teal/green for Aurora).
-        let val = (a * 0.62).min(1.0).powf(0.85);
-        px.push(Pixel(
-            Point::new((i % w) as i32, (i / w) as i32),
-            lut_shade(&pal, val),
-        ));
-    }
-    canvas.draw_iter(px)
+    px.finish()
 }
 
 /* ─── black hole ─────────────────────────────────────────────────── */
@@ -513,7 +498,7 @@ const BH_RING_R: f32 = 6.2;
 #[allow(clippy::cast_possible_truncation)]
 #[allow(clippy::cast_precision_loss)]
 #[allow(clippy::cast_sign_loss)]
-fn splat(acc: &mut [f32], w: usize, h: usize, x: f32, y: f32, b: f32) {
+fn splat(acc: &mut [Vec<f32>], w: usize, h: usize, x: f32, y: f32, b: f32) {
     let x0 = x.floor();
     let y0 = y.floor();
     let fx = x - x0;
@@ -527,7 +512,7 @@ fn splat(acc: &mut [f32], w: usize, h: usize, x: f32, y: f32, b: f32) {
     ] {
         let (px, py) = (xi + dx, yi + dy);
         if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
-            acc[py as usize * w + px as usize] += b * wgt;
+            acc[py as usize][px as usize] += b * wgt;
         }
     }
 }
@@ -552,7 +537,7 @@ where
     let r_out = (w.max(h) as f32) * 0.66; // spawn just past the rim
     let r_in = 2.6; // disappears inside the void
 
-    let mut acc = vec![0.0f32; w * h];
+    let mut acc = grid(w, h);
     for i in 0..BH_PARTICLES {
         let hsh = hash_u32(i.wrapping_mul(0x9E37_79B1));
         // Inspiral duration 5–12 s at speed 1, phase-offset so the
@@ -595,7 +580,7 @@ where
         }
     }
 
-    let mut px = Vec::with_capacity(w * h);
+    let mut px = Batch::new(canvas);
     for y in 0..h {
         let dy = y as f32 - cy;
         for x in 0..w {
@@ -606,7 +591,7 @@ where
             let ring = (1.0 - (r - BH_RING_R).abs() / 1.5).max(0.0);
             let haze = 0.05 * (1.0 - r / 30.0).max(0.0).powi(2);
             let void = smoothstep(BH_VOID_R - 1.0, BH_VOID_R + 0.6, r);
-            let a = acc[y * w + x] + ring * ring * 0.85 + haze;
+            let a = acc[y][x] + ring * ring * 0.85 + haze;
             let val = a.min(1.0).sqrt() * void;
             px.push(Pixel(
                 Point::new(x as i32, y as i32),
@@ -614,5 +599,5 @@ where
             ));
         }
     }
-    canvas.draw_iter(px)
+    px.finish()
 }

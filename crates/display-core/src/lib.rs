@@ -179,23 +179,22 @@ where
     // A visible doodle dims the scene underneath so the drawing reads.
     let scene_scale = brightness * overlay::backdrop_scale(frame.panel.doodle.as_ref());
     if scene_scale >= 0.999 {
-        dispatch(frame, step, sims, canvas)?;
+        outlined(|| dispatch(frame, step, sims, canvas))?;
     } else {
         // Render through a wrapper that scales every drawn pixel.
         // embedded-graphics' fill_*/clear default impls all route
         // through draw_iter, so this catches every mode + the flash
         // overlay without each renderer knowing about brightness.
-        let mut dimmed = BrightnessTarget::new(canvas, scene_scale);
-        dispatch(frame, step, sims, &mut dimmed)?;
+        outlined(|| dispatch(frame, step, sims, &mut BrightnessTarget::new(canvas, scene_scale)))?;
     }
 
     // Live layers go on top at the panel's own brightness.
     let (ov, doodle) = (frame.panel.overlay.as_ref(), frame.panel.doodle.as_ref());
     if ov.is_some() || doodle.is_some() {
         if brightness >= 0.999 {
-            overlay::draw(ov, doodle, canvas)?;
+            outlined(|| overlay::draw(ov, doodle, canvas))?;
         } else {
-            overlay::draw(ov, doodle, &mut BrightnessTarget::new(canvas, brightness))?;
+            outlined(|| overlay::draw(ov, doodle, &mut BrightnessTarget::new(canvas, brightness)))?;
         }
     }
     Ok(())
@@ -211,42 +210,50 @@ fn finite_unit(v: f32) -> f32 {
     }
 }
 
+/// Run `f` in its own stack frame. Without this LLVM inlines every
+/// scene into [`dispatch`], whose frame then reserves stack for all of
+/// them at once (30+ KB): an overflow on the ESP32's render thread.
+#[inline(never)]
+fn outlined<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+
 fn dispatch<D>(frame: &Scene, step: usize, sims: &mut SimHost, canvas: &mut D) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb888> + OriginDimensions,
 {
     match &frame.mode {
-        Mode::Text(t) => text::render(t, step, canvas)?,
-        Mode::Clock(c) => clock::render(c, canvas)?,
-        Mode::Life(l) => life::render(l, canvas)?,
-        Mode::Image(i) => image::render(i.as_ref(), canvas)?,
-        Mode::Gif(g) => gif::render(g.as_ref(), step, canvas)?,
-        Mode::Shapes(s) => shapes::render(s, step, canvas)?,
-        Mode::Test(t) => test::render(t, canvas)?,
-        Mode::Plasma(p) => plasma::render(p, step, canvas)?,
-        Mode::Fire(f) => fire::render(f, step, canvas)?,
-        Mode::Rain(r) => rain::render(r, step, canvas)?,
-        Mode::Starfield(s) => starfield::render(s, step, canvas)?,
-        Mode::Lava(l) => lava::render(l, step, canvas)?,
-        Mode::Warp(w) => warp::render(w, step, canvas)?,
-        Mode::Fx(f) => fx::render(f, step, canvas)?,
-        Mode::Sky(s) => sky::render(s, step, canvas)?,
-        Mode::Pong(p) => pong::render(p, step, canvas)?,
-        Mode::Tetris(t) => tetris::render(t, step, canvas)?,
-        Mode::Fireworks(f) => fireworks::render(f, step, canvas)?,
-        Mode::Aquarium(a) => aquarium::render(a, step, canvas)?,
-        Mode::City(c) => city::render(c, step, canvas)?,
-        Mode::Physarum(c) => physarum::render(sims.physarum(c, step), c, canvas)?,
-        Mode::Rd(c) => rd::render(sims.rd(c, step), c, canvas)?,
-        Mode::Fluid(c) => fluid::render(sims.fluid(c, step), c, canvas)?,
-        Mode::Sand(c) => sand::render(sims.sand(c, step), c, canvas)?,
-        Mode::Swarm(c) => swarm::render(sims.swarm(c, step), c, canvas)?,
-        Mode::Maze(c) => maze::render(sims.maze(c, step), c, canvas)?,
-        Mode::Sort(c) => sort::render(sims.sort(c, step), c, canvas)?,
-        Mode::Boot(b) => boot::render(b, step, canvas)?,
-        Mode::Setup(s) => setup::render(s, step, canvas)?,
+        Mode::Text(t) => outlined(|| text::render(t, step, canvas))?,
+        Mode::Clock(c) => outlined(|| clock::render(c, canvas))?,
+        Mode::Life(l) => outlined(|| life::render(l, canvas))?,
+        Mode::Image(i) => outlined(|| image::render(i.as_ref(), canvas))?,
+        Mode::Gif(g) => outlined(|| gif::render(g.as_ref(), step, canvas))?,
+        Mode::Shapes(s) => outlined(|| shapes::render(s, step, canvas))?,
+        Mode::Test(t) => outlined(|| test::render(t, canvas))?,
+        Mode::Plasma(p) => outlined(|| plasma::render(p, step, canvas))?,
+        Mode::Fire(f) => outlined(|| fire::render(f, step, canvas))?,
+        Mode::Rain(r) => outlined(|| rain::render(r, step, canvas))?,
+        Mode::Starfield(s) => outlined(|| starfield::render(s, step, canvas))?,
+        Mode::Lava(l) => outlined(|| lava::render(l, step, canvas))?,
+        Mode::Warp(w) => outlined(|| warp::render(w, step, canvas))?,
+        Mode::Fx(f) => outlined(|| fx::render(f, step, canvas))?,
+        Mode::Sky(s) => outlined(|| sky::render(s, step, canvas))?,
+        Mode::Pong(p) => outlined(|| pong::render(p, step, canvas))?,
+        Mode::Tetris(t) => outlined(|| tetris::render(t, step, canvas))?,
+        Mode::Fireworks(f) => outlined(|| fireworks::render(f, step, canvas))?,
+        Mode::Aquarium(a) => outlined(|| aquarium::render(a, step, canvas))?,
+        Mode::City(c) => outlined(|| city::render(c, step, canvas))?,
+        Mode::Physarum(c) => outlined(|| physarum::render(sims.physarum(c, step), c, canvas))?,
+        Mode::Rd(c) => outlined(|| rd::render(sims.rd(c, step), c, canvas))?,
+        Mode::Fluid(c) => outlined(|| fluid::render(sims.fluid(c, step), c, canvas))?,
+        Mode::Sand(c) => outlined(|| sand::render(sims.sand(c, step), c, canvas))?,
+        Mode::Swarm(c) => outlined(|| swarm::render(sims.swarm(c, step), c, canvas))?,
+        Mode::Maze(c) => outlined(|| maze::render(sims.maze(c, step), c, canvas))?,
+        Mode::Sort(c) => outlined(|| sort::render(sims.sort(c, step), c, canvas))?,
+        Mode::Boot(b) => outlined(|| boot::render(b, step, canvas))?,
+        Mode::Setup(s) => outlined(|| setup::render(s, step, canvas))?,
     }
-    apply_flash(canvas, &frame.panel, step)?;
+    outlined(|| apply_flash(canvas, &frame.panel, step))?;
     Ok(())
 }
 

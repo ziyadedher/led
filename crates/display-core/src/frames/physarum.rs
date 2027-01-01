@@ -10,6 +10,7 @@
 //! and reorganize forever. All randomness is integer-hash based
 //! (seed + a wrapping draw counter), so driver and sim stay in step.
 
+use crate::frames::kit::Batch;
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, Pixel};
 use serde::{Deserialize, Serialize};
 
@@ -290,7 +291,7 @@ where
     let mean = (state.agents.len() as f32 * decay / (1.0 - decay) / CELLS as f32).max(0.5);
     let knee = mean * 2.5;
 
-    let mut px: Vec<Pixel<Rgb888>> = Vec::with_capacity(CELLS / 2);
+    let mut px = Batch::new(canvas);
     for (i, &v) in state.trail.iter().enumerate() {
         let t = v / (v + knee); // tone-map to [0, 1)
         if t < 0.04 {
@@ -299,6 +300,6 @@ where
         let p = Point::new((i % W) as i32, (i / W) as i32);
         px.push(Pixel(p, shade(cfg.color, t)));
     }
-    canvas.draw_iter(px)
+    px.finish()
 }
 

@@ -1,0 +1,24 @@
+[package]
+name = "fw-core"
+version.workspace = true
+edition = "2021"
+description = "Hardware-independent logic of the ESP32-S3 panel firmware (host-testable)."
+
+# Everything in here must build both for the host (unit tests) and for
+# xtensa-esp32s3-espidf (the firmware in ../../firmware). So: std only,
+# no OS clocks/RNG (time is injected as integers), no C dependencies.
+[dependencies]
+display-core = { path = "../display-core" }
+embedded-graphics.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+chrono-tz = { version = "0.10", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
+hex = "0.4"
+
+[dev-dependencies]
+proptest = "1"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+rand = "0.8"
