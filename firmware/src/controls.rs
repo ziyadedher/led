@@ -32,6 +32,9 @@ pub struct ControlsConfig {
     pub offline: bool,
 }
 
+/// Time per scene in the offline image's demo.
+const DEMO_MS: u64 = 8_000;
+
 fn input(gpio: u8) {
     let cfg = sys::gpio_config_t {
         pin_bit_mask: 1u64 << gpio,
@@ -173,11 +176,8 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
     let mut gestures = Vec::new();
     let mut offline_mode = 0usize;
     // Offline image with no knob wired: walk the patterns and scenes on
-    // its own (every 8 s) until the knob is first touched.
-    let mut demo_at = match option_env!("LED_OFFLINE_HOLD") {
-        Some(p) if !p.is_empty() => None,
-        _ => Some(now_ms() + 8_000),
-    };
+    // its own until the knob is first touched.
+    let mut demo_at = cfg.offline.then(|| now_ms() + DEMO_MS);
     let mut cc_at = 0u64;
 
     loop {
@@ -232,16 +232,13 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
             }
         }
 
-        // The offline bring-up image never connects, so "connecting" would
-        // blink forever; show a dim steady cyan instead.
-        if let (true, Some(at)) = (cfg.offline, demo_at) {
-            if now >= at {
-                offline_gesture(&shared, Gesture::ShortPress, &mut offline_mode);
-                log::info!("demo: next pattern/scene ({offline_mode})");
-                demo_at = Some(now + 8_000);
-            }
+        if demo_at.is_some_and(|at| now >= at) {
+            offline_gesture(&shared, Gesture::ShortPress, &mut offline_mode);
+            demo_at = Some(now + DEMO_MS);
         }
 
+        // The offline image never connects, so "connecting" would blink
+        // forever; show a dim steady cyan instead.
         let out = if cfg.offline {
             status::Output { level: 40, rgb: [0, 200, 255] }
         } else {
@@ -274,21 +271,9 @@ fn offline_gesture(shared: &Shared, g: Gesture, idx: &mut usize) {
                 shared.set_local_mode(modes[i - TESTS.len()], None);
             }
         }
-        Gesture::Turn(n) => {
-            let mut p = shared.panel.lock().unwrap();
-            p.brightness = step_brightness(p.brightness, n);
-            p.version = p.version.wrapping_add(1);
-        }
-        Gesture::Toggle(on) => {
-            let mut p = shared.panel.lock().unwrap();
-            p.is_off = !on;
-            p.version = p.version.wrapping_add(1);
-        }
-        Gesture::LongPress => {
-            let mut p = shared.panel.lock().unwrap();
-            p.view.is_paused = !p.view.is_paused;
-            p.version = p.version.wrapping_add(1);
-        }
+        Gesture::Turn(n) => shared.edit_panel(|p| p.brightness = step_brightness(p.brightness, n)),
+        Gesture::Toggle(on) => shared.edit_panel(|p| p.is_off = !on),
+        Gesture::LongPress => shared.edit_panel(|p| p.view.is_paused = !p.view.is_paused),
         Gesture::SetupPress => {}
     }
 }

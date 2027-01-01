@@ -36,12 +36,11 @@ static gdma_channel_handle_t s_chan;
 static dma_descriptor_t *s_desc[2];
 static size_t s_len[2];
 static int s_active = -1;
-static volatile uint32_t s_frames;
 static int s_chan_id = -1;
 
-static void route_out(int gpio, int signal, bool invert, uint8_t drive)
+static void route_out(int gpio, int signal, uint8_t drive)
 {
-    esp_rom_gpio_connect_out_signal(gpio, signal, invert, false);
+    esp_rom_gpio_connect_out_signal(gpio, signal, false, false);
     gpio_func_sel((gpio_num_t)gpio, PIN_FUNC_GPIO);
     gpio_set_drive_capability((gpio_num_t)gpio, (gpio_drive_cap_t)(drive > 3 ? 3 : drive));
 }
@@ -82,10 +81,10 @@ esp_err_t hub75_lcd_init(const hub75_lcd_config_t *cfg)
 
     for (int i = 0; i < 16; i++) {
         if (cfg->data_gpio[i] >= 0) {
-            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, (cfg->invert_data >> i) & 1, cfg->drive);
+            route_out(cfg->data_gpio[i], LCD_DATA_OUT0_IDX + i, cfg->drive);
         }
     }
-    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, cfg->invert_clk != 0, cfg->drive);
+    route_out(cfg->pclk_gpio, LCD_PCLK_IDX, cfg->drive);
 
     gdma_channel_alloc_config_t alloc = {
         .sibling_chan = NULL,
@@ -183,12 +182,5 @@ bool hub75_lcd_flip(int chain, uint32_t timeout_ms)
         }
         vTaskDelay(1);
     }
-    s_frames++;
     return true;
-}
-
-uint32_t hub75_lcd_frames(void)
-{
-    // Completed buffer flips (each proves the DMA is running).
-    return s_frames;
 }

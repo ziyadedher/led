@@ -108,10 +108,17 @@ impl Shared {
 
     /// Offline / bring-up: render `mode` directly, no server involved.
     pub fn set_local_mode(&self, mode: &str, raw: Option<&str>) {
+        self.edit_panel(|p| {
+            p.view.resolved = true;
+            p.view.mode = Arc::new(PreparedMode::parse(mode, raw));
+            p.mode = mode.to_string();
+        });
+    }
+
+    /// Change what's displayed; the render loop picks it up next frame.
+    pub fn edit_panel(&self, edit: impl FnOnce(&mut Panel)) {
         let mut p = self.panel.lock().unwrap();
-        p.view.resolved = true;
-        p.view.mode = Arc::new(PreparedMode::parse(mode, raw));
-        p.mode = mode.to_string();
+        edit(&mut p);
         p.version = p.version.wrapping_add(1);
     }
 
@@ -119,21 +126,21 @@ impl Shared {
     fn publish(&self, meta: &PanelMeta, now_ms: u64) {
         let mut meta = meta.clone();
         self.overrides.lock().unwrap().apply(&mut meta, now_ms);
-        let mut p = self.panel.lock().unwrap();
-        p.view.resolved = true;
-        p.view.scroll = meta.scroll;
-        p.view.is_paused = meta.is_paused;
-        p.view.timezone = meta.timezone.clone();
-        p.is_off = meta.is_off;
-        p.brightness = meta.brightness;
-        p.flash = meta.flash.clone();
-        if p.mode != meta.mode {
-            // A local mode override: render it with the remembered config.
-            let raw = self.configs.lock().unwrap().get(&meta.mode).cloned();
-            p.view.mode = Arc::new(PreparedMode::parse(&meta.mode, raw.as_deref()));
-            p.mode = meta.mode.clone();
-        }
-        p.version = p.version.wrapping_add(1);
+        self.edit_panel(|p| {
+            p.view.resolved = true;
+            p.view.scroll = meta.scroll;
+            p.view.is_paused = meta.is_paused;
+            p.view.timezone = meta.timezone;
+            p.is_off = meta.is_off;
+            p.brightness = meta.brightness;
+            p.flash = meta.flash;
+            if p.mode != meta.mode {
+                // A local mode override: render it with the remembered config.
+                let raw = self.configs.lock().unwrap().get(&meta.mode).cloned();
+                p.view.mode = Arc::new(PreparedMode::parse(&meta.mode, raw.as_deref()));
+                p.mode = meta.mode;
+            }
+        });
     }
 
     /// Apply a sync download.
@@ -212,10 +219,22 @@ impl Channels {
     }
 }
 
+/// Monotonic microseconds since boot.
+pub fn now_us() -> u64 {
+    // SAFETY: plain FFI read of the high-resolution timer.
+    (unsafe { esp_idf_svc::sys::esp_timer_get_time() }) as u64
+}
+
 /// Monotonic milliseconds since boot.
 pub fn now_ms() -> u64 {
-    // SAFETY: plain FFI read of the high-resolution timer.
-    (unsafe { esp_idf_svc::sys::esp_timer_get_time() } / 1000) as u64
+    now_us() / 1000
+}
+
+/// Restart the board, leaving the log a moment to drain.
+pub fn restart() -> ! {
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    // SAFETY: plain FFI.
+    unsafe { esp_idf_svc::sys::esp_restart() }
 }
 
 /// Wall clock (Unix ms); near zero until SNTP syncs.

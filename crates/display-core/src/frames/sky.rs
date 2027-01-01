@@ -145,16 +145,9 @@ fn subsolar_lon(utc_hours: f64, eot_min: f64) -> f64 {
     wrap180(-15.0 * (utc_hours + eot_min / 60.0 - 12.0))
 }
 
-/// Sun elevation (degrees) at an observer, from the subsolar point
-/// via the great-circle angle: sin(el) = sin φ sin δ + cos φ cos δ cos Δλ.
-fn sun_elevation_deg(lat_deg: f64, lon_deg: f64, decl: f64, subsolar_lon_deg: f64) -> f64 {
-    let phi = lat_deg.to_radians();
-    let dl = (lon_deg - subsolar_lon_deg).to_radians();
-    (phi.sin() * decl.sin() + phi.cos() * decl.cos() * dl.cos())
-        .clamp(-1.0, 1.0)
-        .asin()
-        .to_degrees()
-}
+/// Outside ±7° the terminator map is plain day or night. Sine of a
+/// slightly larger angle, so rounding can't matter.
+const SIN_TWILIGHT: f64 = 0.122; // 7.008°
 
 fn wrap180(x: f64) -> f64 {
     (x + 180.0).rem_euclid(360.0) - 180.0
@@ -326,6 +319,7 @@ fn face_moon<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, w: i32, h: i3
         *m = (ang.cos() * rad, ang.sin() * rad, br);
     }
 
+    let dark_c = base.scale(0.045);
     for yi in 0..h {
         let dy = yi as f32 - cy;
         if dy.abs() > r + 0.5 {
@@ -348,6 +342,10 @@ fn face_moon<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, w: i32, h: i3
             // Signed distance (px) past the terminator into the lit side.
             let s = if waxing { dxo - half * cos_t } else { -dxo - half * cos_t };
             let lit = smooth01(s / 1.5 + 0.5);
+            if lit <= 0.0 {
+                push(px, xi, yi, w, h, dark_c.scale(edge));
+                continue;
+            }
 
             // Limb darkening on the lit hemisphere.
             let rho2 = (dist * dist) / (r * r);
@@ -358,14 +356,17 @@ fn face_moon<D: DrawTarget<Color = Rgb888>>(px: &mut Batch<'_, D>, w: i32, h: i3
             for &(mx, my, br) in &maria {
                 let ddx = dxo - mx;
                 let ddy = dy - my;
-                let d = (ddx * ddx + ddy * ddy).sqrt();
+                let d2 = ddx * ddx + ddy * ddy;
+                if d2 > br * br * 1.001 {
+                    continue; // surely outside; saves the square root
+                }
+                let d = d2.sqrt();
                 if d < br {
                     mf *= 0.62 + 0.38 * smooth01(d / br);
                 }
             }
 
             let lit_c = base.scale(ld * mf);
-            let dark_c = base.scale(0.045);
             push(px, xi, yi, w, h, dark_c.lerp(lit_c, lit).scale(edge));
         }
     }
@@ -622,11 +623,27 @@ fn face_terminator<D: DrawTarget<Color = Rgb888>>(
     let night_land = base.scale(0.08);
     let twilight = C(150.0, 55.0, 10.0);
 
+    // Sun elevation from the great-circle angle to the subsolar point:
+    // sin(el) = sin φ sin δ + cos φ cos δ cos Δλ. The f64 trig (software
+    // on the ESP32) is done per row and column, the asin only on the seam.
+    let (sin_decl, cos_decl) = (decl.sin(), decl.cos());
+    let mut cos_dl = [0.0f64; MAP_W];
+    for (mx, c) in cos_dl.iter_mut().enumerate() {
+        let lon_p = (mx as f64 + 0.5) * 5.625 - 180.0;
+        *c = (lon_p - ss_lon).to_radians().cos();
+    }
     for my in 0..MAP_H {
-        let lat_p = 90.0 - (my as f64 + 0.5) * 5.625;
+        let phi = (90.0 - (my as f64 + 0.5) * 5.625).to_radians();
+        let (along, across) = (phi.sin() * sin_decl, phi.cos() * cos_decl);
         for mx in 0..MAP_W {
-            let lon_p = (mx as f64 + 0.5) * 5.625 - 180.0;
-            let el = sun_elevation_deg(lat_p, lon_p, decl, ss_lon) as f32;
+            let sin_el = along + across * cos_dl[mx];
+            let el = if sin_el > SIN_TWILIGHT {
+                90.0
+            } else if sin_el < -SIN_TWILIGHT {
+                -90.0
+            } else {
+                sin_el.asin().to_degrees() as f32
+            };
             // Day/night blend across el ∈ [-6°, +6°] ≈ 1–2px at this
             // scale — the soft terminator seam.
             let d = smooth01((el + 6.0) / 12.0);

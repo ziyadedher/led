@@ -139,6 +139,11 @@ fw-build panel="":
 fw-flash panel="" port="":
     scripts/fw.sh flash "{{ panel }}" "{{ port }}"
 
+# Show every scene on a real panel (plugged in over USB, online as
+# `panel`) and report frame times, memory and restarts. ~2 minutes.
+fw-soak panel *args:
+    scripts/fw-soak.py "{{ panel }}" {{ args }}
+
 # Host tests for the firmware logic + display-core, clippy, and a check
 # that both crates compile for the ESP32-S3 target.
 fw-test:

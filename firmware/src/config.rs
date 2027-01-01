@@ -15,6 +15,8 @@ pub struct BuildConfig {
     pub color_order: ColorOrder,
     /// PCLK = 160 MHz / div.
     pub clk_div: u8,
+    /// HUB75 GPIO drive strength, 0 (~5 mA) ..= 3 (~40 mA).
+    pub drive: u8,
     pub gamma: f32,
     /// Supply budget when CC can't tell (DevKit: the panel's brick).
     pub supply_ma: u32,
@@ -51,6 +53,7 @@ pub fn build() -> BuildConfig {
             .and_then(ColorOrder::parse)
             .unwrap_or_default(),
         clk_div: num(option_env!("LED_HUB75_CLK_DIV"), 10u8).clamp(4, 64),
+        drive: num(option_env!("LED_HUB75_DRIVE"), crate::hub75::DEFAULT_DRIVE).min(3),
         gamma: num(option_env!("LED_GAMMA"), fw_core::gamma::DEFAULT_GAMMA),
         supply_ma: num(option_env!("LED_SUPPLY_MA"), 4000u32),
         model,

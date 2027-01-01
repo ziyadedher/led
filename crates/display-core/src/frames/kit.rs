@@ -262,6 +262,79 @@ impl Frame {
     }
 }
 
+/// `v.floor() as i32` without the libm call: the Pi Zero W's VFPv2 and
+/// (through LLVM) the ESP32-S3 have no floor instruction, and scenes need
+/// it several times per pixel. Truncate, then step down for negative
+/// non-integers. Bit-identical to `floor() as i32` for every in-range
+/// input (and NaN → 0 in both). Elsewhere floor is native, and there the
+/// cast form measured slower.
+#[inline]
+#[allow(clippy::cast_possible_truncation)]
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn floori(v: f32) -> i32 {
+    if cfg!(any(target_arch = "arm", target_arch = "xtensa")) {
+        floori_add(v)
+    } else {
+        v.floor() as i32
+    }
+}
+
+/// Adding 1.5 · 2^23 leaves `v` rounded to an integer in the low mantissa
+/// bits; step down if that rounded up. Exact for |v| < 2^22.
+#[inline]
+#[allow(clippy::cast_possible_wrap)]
+#[allow(clippy::cast_precision_loss)]
+fn floori_add(v: f32) -> i32 {
+    const MAGIC: f32 = 12_582_912.0;
+    let i = (v + MAGIC).to_bits() as i32 - MAGIC.to_bits() as i32;
+    i - i32::from(i as f32 > v)
+}
+
+/// `x.powf(e)` for x in [0, 1] from a table: `powf` is a slow library
+/// call, and some scenes want it for every pixel. Well within half a
+/// brightness step; the first few entries, where the curve is too steep to
+/// interpolate, call `powf`.
+pub(crate) struct PowTable {
+    e: f32,
+    at: [f32; 257],
+}
+
+impl PowTable {
+    #[allow(clippy::cast_precision_loss)]
+    pub(crate) fn new(e: f32) -> Self {
+        Self { e, at: core::array::from_fn(|i| (i as f32 / 256.0).powf(e)) }
+    }
+
+    #[inline]
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_precision_loss)]
+    #[allow(clippy::cast_sign_loss)]
+    pub(crate) fn at(&self, x: f32) -> f32 {
+        let p = x.clamp(0.0, 1.0) * 256.0;
+        let i = (p as usize).min(255);
+        if i < 4 {
+            return x.max(0.0).powf(self.e);
+        }
+        self.at[i] + (self.at[i + 1] - self.at[i]) * (p - i as f32)
+    }
+}
+
+/// `x.log2()` for normal positive x, to within 0.0003: the exponent, plus
+/// a polynomial in the mantissa.
+#[inline]
+#[allow(clippy::cast_possible_wrap)]
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn log2_approx(x: f32) -> f32 {
+    let bits = x.to_bits();
+    let exponent = (bits >> 23) as i32 - 127;
+    // Mantissa as m in [1, 2); log2(m) = (m - 1) · p(m), exact at both ends.
+    let m = f32::from_bits((bits & 0x007f_ffff) | 0x3f80_0000);
+    let t = m - 1.0;
+    let p = LOG2_C[0] + t * (LOG2_C[1] + t * (LOG2_C[2] + t * (LOG2_C[3] + t * LOG2_C[4])));
+    exponent as f32 + t * p
+}
+const LOG2_C: [f32; 5] = [1.442616, -0.717064, 0.442274, -0.227713, 0.059887];
+
 /// A zeroed `w` × `h` grid, one allocation per row: a 16 KB block every
 /// frame fails on a fragmented small heap long before memory runs out.
 pub(crate) fn grid(w: usize, h: usize) -> Vec<Vec<f32>> {
@@ -310,6 +383,31 @@ impl<'a, D: DrawTarget<Color = Rgb888>> Batch<'a, D> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floori_cast_form_matches_floor() {
+        for i in -4000..4000 {
+            for v in [i as f32 / 16.0 + 0.001 * (i % 7) as f32, i as f32 * 1000.3, i as f32] {
+                assert_eq!(floori_add(v), v.floor() as i32, "{v}");
+                assert_eq!(floori(v), v.floor() as i32, "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn approximations_are_close() {
+        for e in [0.55, 0.85] {
+            let table = PowTable::new(e);
+            for i in 0..=10_000 {
+                let x = i as f32 / 10_000.0;
+                assert!((table.at(x) - x.powf(e)).abs() < 0.5 / 255.0, "{x}^{e}");
+            }
+        }
+        for i in 1..20_000 {
+            let x = i as f32 * 0.02;
+            assert!((log2_approx(x) - x.log2()).abs() < 3e-4, "log2 {x}");
+        }
+    }
 
     #[test]
     fn sin_lut_is_sane() {
