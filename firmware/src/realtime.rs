@@ -70,9 +70,16 @@ fn session(
         ..Default::default()
     };
     let mut client = EspWebSocketClient::new(url, &config, Duration::from_secs(20), move |ev| {
-        let Ok(ev) = ev else {
-            let _ = tx.try_send(WsEvent::Closed);
-            return;
+        let ev = match ev {
+            Ok(ev) => ev,
+            // esp-idf-svc doesn't know the client's BEGIN / FINISH events
+            // and reports them as this error. BEGIN precedes every connect:
+            // treating it as a failure hung up before the handshake.
+            Err(e) if e.0.code() == esp_idf_svc::sys::ESP_ERR_INVALID_ARG => return,
+            Err(_) => {
+                let _ = tx.try_send(WsEvent::Closed);
+                return;
+            }
         };
         match &ev.event_type {
             WebSocketEventType::Connected => {
