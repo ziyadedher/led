@@ -19,6 +19,7 @@ mod net;
 mod ota;
 mod portal;
 mod realtime;
+mod selftest;
 mod shared;
 mod stats;
 mod sync_task;
@@ -27,7 +28,6 @@ mod wifi;
 use std::ffi::CStr;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use anyhow::Result;
 use esp_idf_svc::{
@@ -35,7 +35,7 @@ use esp_idf_svc::{
     hal::{cpu::Core, peripherals::Peripherals, task::thread::ThreadSpawnConfiguration},
     nvs::EspDefaultNvsPartition,
 };
-use fw_core::power::BudgetConfig;
+use fw_core::{power::BudgetConfig, selftest::Report};
 
 use crate::shared::{Channels, Shared};
 
@@ -102,6 +102,11 @@ fn main() -> Result<()> {
     shared.has_wifi_creds.store(creds.is_some(), Ordering::Relaxed);
     let Channels { nudge_tx, nudge_rx, patch_tx, patch_rx, live_tx, live_rx } = Channels::new();
 
+    let mut report = Report::default();
+    if offline {
+        selftest::panel_lines(&board, &mut report);
+    }
+
     // Display first, before Wi-Fi takes internal RAM: its frame buffers
     // must come from internal DMA-capable SRAM.
     let (s, c) = (shared.clone(), display::DisplayConfig {
@@ -115,9 +120,21 @@ fn main() -> Result<()> {
     spawn(c"display", Core::Core1, 20, 24 * 1024, move || display::run(s, live_rx, c));
 
     if offline {
-        log::warn!("offline bring-up image (no Supabase): cycling test patterns and scenes");
+        log::warn!("offline bring-up image (no Supabase): self-test, then patterns and scenes");
         shared.set_local_mode("test", None);
-    } else if !online {
+        let (modem, nvs) = (peripherals.modem, nvs_part);
+        selftest::rest(&board, &mut report, modem, sysloop, nvs, &shared);
+        let c = controls::ControlsConfig {
+            board,
+            budget,
+            encoder_steps: cfg.encoder_steps,
+            // A failure stays on the panel until somebody uses the knob.
+            offline: Some(controls::Offline { demo: report.passed() }),
+        };
+        controls::run(shared, patch_tx, c);
+        return Ok(());
+    }
+    if !online {
         log::warn!("no panel name configured; opening setup");
     }
 
@@ -125,7 +142,7 @@ fn main() -> Result<()> {
         board,
         budget,
         encoder_steps: cfg.encoder_steps,
-        offline,
+        offline: None,
     });
     spawn(c"controls", Core::Core0, 10, 5 * 1024, move || controls::run(s, patch_tx, c));
 
@@ -164,11 +181,6 @@ fn main() -> Result<()> {
         log::info!("ota: no LED_OTA_PUBKEY compiled in; updates disabled");
     }
 
-    if offline {
-        loop {
-            std::thread::sleep(Duration::from_secs(3600));
-        }
-    }
     wifi::Supervisor::new(
         peripherals.modem,
         sysloop,

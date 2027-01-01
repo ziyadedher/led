@@ -22,6 +22,7 @@ pub mod power;
 pub mod provision;
 pub mod realtime;
 pub mod scene;
+pub mod selftest;
 pub mod status;
 pub mod sync;
 pub mod time;

@@ -138,6 +138,8 @@ pub struct Board {
     /// USB-C ports have their own Rd and nothing reaches a GPIO), so the
     /// power budget comes from configuration instead.
     pub has_cc_sense: bool,
+    /// PSRAM it must have, for the self-test (`None`: DevKits vary).
+    pub psram_mib: Option<usize>,
 }
 
 pub const BOARD_REV0_1: Board = Board {
@@ -145,6 +147,7 @@ pub const BOARD_REV0_1: Board = Board {
     pins: REV0_1,
     status_led: StatusLedKind::Plain,
     has_cc_sense: true,
+    psram_mib: Some(8),
 };
 
 pub const BOARD_DEVKITC: Board = Board {
@@ -152,6 +155,7 @@ pub const BOARD_DEVKITC: Board = Board {
     pins: REV0_1,
     status_led: StatusLedKind::Ws2812,
     has_cc_sense: false,
+    psram_mib: None,
 };
 
 /// DevKitC-1 v1.0: its RGB LED sits on GPIO48, which the main map uses
@@ -167,6 +171,7 @@ pub const BOARD_DEVKITC_V1_0: Board = Board {
     },
     status_led: StatusLedKind::Ws2812,
     has_cc_sense: false,
+    psram_mib: None,
 };
 
 impl Board {

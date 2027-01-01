@@ -105,9 +105,13 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
 
 ## First-boot checklist
 
-1. **Test pattern, no network.**
+1. **Self-test and test pattern, no network.**
    `LED_OFFLINE=1 just fw-flash` (add `port=/dev/ttyACM0` if espflash asks).
-   - The monitor logs the pin table and `HUB75 running: PCLK 16 MHz, 107840 words/frame, ~148 Hz refresh`.
+   - The monitor logs `self-test: ok` or `FAIL` for the panel lines (shorts
+     to each other, power or ground), PSRAM and Wi-Fi, then a verdict. The
+     panel shows `SELF-TEST OK` in green, or `TEST FAILED` in red with what
+     failed; a failure stays up until the knob is used. It can't see an
+     unsoldered panel line: that's what the bars below are for.
    - The panel shows **colour bars** for 3 s:
      8 vertical bars black, red, green, blue, yellow, cyan, magenta, white,
      with a white pixel in each corner.
@@ -116,7 +120,7 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
      `LED_COLOR_ORDER`, e.g. `BGR`); all four corner pixels lit (top-left is
      (0,0)); no doubled rows (a doubled/split image means an address line is
      loose: A-E); no sparkle (else `LED_HUB75_CLK_DIV=16`, 10 MHz PCLK,
-     ~93 Hz).
+     ~81 Hz).
    - The status LED is dim steady cyan (offline image). Without a knob it
      cycles test patterns and scenes every 8 s.
    - Press the encoder (if wired): gradient, then checkerboard. The gradient
@@ -124,7 +128,7 @@ The first firmware build downloads ESP-IDF v5.5.1 into `~/.espressif`
      dead colour-bit line.
 2. **Scenes.** Keep pressing: every display-core scene in turn (text, clock,
    life, plasma, fire, ...). Turn the knob: brightness. Flip the toggle: off/on.
-   The 30 s `display:` log line shows render time and the refresh frame count.
+   Each press also logs `control: ...`; the `scene ...` line shows frame times.
 3. **Wi-Fi + Supabase.** Pick a panel name (an existing `panels.name` to take
    over a panel, or a new one to create it), then
    `just fw-flash panel=<name>` (Supabase URL/key come from sops/tofu, as for
