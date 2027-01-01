@@ -5,11 +5,11 @@
 #   scripts/fw.sh flash   [panel] [port]   build, flash over USB, open monitor
 #   scripts/fw.sh release                  build a fleet image + signed OTA manifest in dist/
 #
-# Supabase URL + anon key come from the environment, or (like the Pi
-# tooling) from the sops/tofu state via scripts/lib.sh. They are baked
-# into the image at build time and never committed. Set LED_OFFLINE=1 to
-# build the bring-up image instead: no network, the knob walks through
-# test patterns and scenes.
+# The Supabase URL + anon key come from the environment, else from
+# dash/.env.local (they're the dash's public ones), else from the
+# sops/tofu state via scripts/lib.sh. They are baked into the image at
+# build time and never committed. Set LED_OFFLINE=1 to build the bring-up
+# image instead: no network, the knob walks through patterns and scenes.
 #
 # Other build-time knobs (all optional): LED_BOARD (devkitc | rev0.1),
 # LED_COLOR_ORDER, LED_HUB75_CLK_DIV, LED_GAMMA, LED_SUPPLY_MA,
@@ -58,11 +58,23 @@ setup_toolchain() {
     fi
 }
 
+# Set $1 from dash/.env.local's NEXT_PUBLIC_$1, if it's there.
+dash_env() {
+    local line
+    line=$(grep -m1 "^NEXT_PUBLIC_$1=" "$REPO_ROOT/dash/.env.local" 2>/dev/null) || return 0
+    line=${line#*=}; line=${line#[\"\']}; line=${line%[\"\']}
+    printf -v "$1" %s "$line"
+}
+
 setup_secrets() {
     if [ "${LED_OFFLINE:-0}" = 1 ]; then
         unset SUPABASE_URL SUPABASE_ANON_KEY
         echo "Building the offline bring-up image (no Supabase)."
         return
+    fi
+    if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+        dash_env SUPABASE_URL
+        dash_env SUPABASE_ANON_KEY
     fi
     if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
         load_secrets
@@ -96,7 +108,9 @@ case "$cmd" in
         build
         bl="$(bootloader)"
         [ -n "$bl" ] || { echo "ERROR: bootloader.bin not found under firmware/target" >&2; exit 1; }
-        args=(--chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" --bootloader "$bl" --monitor)
+        args=(--chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" --bootloader "$bl")
+        # No monitor when there's no terminal to show it on.
+        [ -t 1 ] && args+=(--monitor)
         [ -n "$port" ] && args+=(--port "$port")
         espflash flash "${args[@]}" "$ELF"
         ;;

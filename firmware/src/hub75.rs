@@ -1,5 +1,5 @@
-//! HUB75 output: two frame buffers in internal SRAM, linked into two
-//! circular GDMA chains by the C shim (components/board_shim). Refresh
+//! HUB75 output: one or two frame buffers in internal SRAM, each linked
+//! into a circular GDMA chain by the C shim (components/board_shim). Refresh
 //! runs entirely in hardware; `present` swaps buffers at a frame
 //! boundary. Layout and BCM schedule: fw_core::hub75.
 
@@ -8,13 +8,13 @@ use esp_idf_svc::sys;
 use fw_core::hub75::{dwell_buffers, Plan, Seg, DATA_WORDS, DWELL_STRIDE, DWELL_TOTAL, FRAME_WORDS, LEAD_WORDS};
 use fw_core::pins::Hub75Pins;
 
+use crate::stats::has_psram;
+
 #[repr(C)]
 struct LcdConfig {
     data_gpio: [i8; 16],
     pclk_gpio: i8,
     clk_div: u8,
-    invert_clk: u8,
-    invert_data: u16,
     drive: u8,
 }
 
@@ -23,8 +23,7 @@ struct LcdConfig {
 /// toggling every clock) crashed a DevKitC behind jumpers and the Bonnet
 /// within a second: IllegalInstruction on a flash fetch, i.e. switching
 /// noise corrupting the flash bus. 1 is clean and still crisp at 16 MHz.
-/// Override with `LED_HUB75_DRIVE` at build time.
-const DEFAULT_DRIVE: u8 = 1;
+pub const DEFAULT_DRIVE: u8 = 1;
 
 extern "C" {
     fn hub75_lcd_init(cfg: *const LcdConfig) -> sys::esp_err_t;
@@ -36,7 +35,6 @@ extern "C" {
     ) -> sys::esp_err_t;
     fn hub75_lcd_start(chain: i32) -> sys::esp_err_t;
     fn hub75_lcd_flip(chain: i32, timeout_ms: u32) -> bool;
-    fn hub75_lcd_frames() -> u32;
 }
 
 pub struct Hub75 {
@@ -54,13 +52,18 @@ unsafe impl Send for Hub75 {}
 impl Hub75 {
     /// Allocate buffers, fill both with `blank` (a fully encoded dark
     /// frame, so the panel never shows garbage), start refresh.
-    pub fn start(pins: &Hub75Pins, clk_div: u8, plan: &Plan, fill: impl Fn(&mut [u16])) -> Result<Self> {
+    pub fn start(
+        pins: &Hub75Pins,
+        clk_div: u8,
+        drive: u8,
+        plan: &Plan,
+        fill: impl Fn(&mut [u16]),
+    ) -> Result<Self> {
         let bytes = FRAME_WORDS * 2;
         // Without PSRAM a second buffer + chain (51 KB) doesn't fit next to
         // Wi-Fi and TLS: encode in place and accept tearing (`encode`
         // writes each word once, so it never shows a dark frame).
-        // SAFETY: plain heap query.
-        let single = unsafe { sys::heap_caps_get_total_size(sys::MALLOC_CAP_SPIRAM) } == 0;
+        let single = !has_psram();
         let count = if single { 1 } else { 2 };
         let mut bufs = [core::ptr::null_mut::<u16>(); 2];
         for b in &mut bufs[..count] {
@@ -84,20 +87,8 @@ impl Hub75 {
             data_gpio: pins.data_lines().map(|g| g.map_or(-1, |g| g as i8)),
             pclk_gpio: pins.clk as i8,
             clk_div,
-            invert_clk: u8::from(matches!(option_env!("LED_HUB75_INVERT_CLK"), Some("1" | "true"))),
-            invert_data: if matches!(option_env!("LED_HUB75_INVERT_OE"), Some("1" | "true")) {
-                fw_core::hub75::bits::OE_N
-            } else {
-                0
-            },
-            drive: option_env!("LED_HUB75_DRIVE").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_DRIVE),
+            drive,
         };
-        log::info!(
-            "HUB75 pins: invert CLK {}, inverted data mask {:#06x}, drive {}",
-            cfg.invert_clk,
-            cfg.invert_data,
-            cfg.drive
-        );
         // SAFETY: cfg is a valid LcdConfig for the duration of the call.
         sys::esp!(unsafe { hub75_lcd_init(&cfg) })?;
         // Shared dwell buffers ("address r, OE on"), written once.
@@ -163,11 +154,5 @@ impl Hub75 {
         // (DMA stalled) keep the bookkeeping consistent with it.
         self.back ^= 1;
         ok
-    }
-
-    /// Frames scanned out since start (for the refresh-rate log).
-    pub fn scanned_frames() -> u32 {
-        // SAFETY: plain FFI read.
-        unsafe { hub75_lcd_frames() }
     }
 }
