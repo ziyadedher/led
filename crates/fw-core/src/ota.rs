@@ -1,27 +1,33 @@
-//! Over-the-air update policy: version comparison, the signed release
-//! manifest, streaming image verification, and the boot-validation
-//! (rollback) decision.
+//! Over-the-air update policy: version comparison, the release manifest,
+//! streaming image verification, and the boot-validation (rollback)
+//! decision.
 //!
 //! # Release format
 //!
-//! Each GitHub release that carries firmware has two extra assets:
+//! `.github/workflows/release.yml` builds each firmware variant (board +
+//! flash size) and attaches two assets per variant to a GitHub release:
 //!
-//! * `fw-manifest.json`: `{"version":"1.3.0","url":"https://…/led-firmware.bin",
-//!   "sha256":"<64 hex>","size":1234567}`
-//! * `fw-manifest.json.sig`: the Ed25519 signature of the manifest's
-//!   exact bytes, hex encoded.
+//! * `led-firmware-<variant>.bin`: the image.
+//! * `led-firmware-<variant>.json`: `{"version":"1.3.0","variant":"…",
+//!   "url":"https://…","sha256":"<64 hex>","size":1234567}`
 //!
-//! The firmware fetches `releases/latest/download/fw-manifest.json` (+
-//! `.sig`), verifies the signature against the public key compiled in
-//! at build time (`LED_OTA_PUBKEY`; no key = OTA disabled), and only if
-//! the manifest's version is newer streams the image into the inactive
-//! OTA slot, hashing as it goes. The slot is activated only if the size
-//! and SHA-256 match. The new image boots in `PENDING_VERIFY`; it marks
-//! itself valid once it has proven it can render and reach Supabase
-//! ([`BootCheck`]), otherwise the bootloader rolls back.
+//! The firmware fetches its own variant's manifest from `releases/latest`,
+//! and if the version is newer streams the image into the inactive OTA
+//! slot, hashing as it goes. The slot is activated only if size and
+//! SHA-256 match. The new image boots in `PENDING_VERIFY`; it marks itself
+//! valid once it has proven it can render and reach Supabase
+//! ([`BootCheck`]), otherwise the bootloader rolls back, and that version
+//! isn't tried again.
+//!
+//! # Trust
+//!
+//! Both downloads are HTTPS from the project's GitHub repository, and that
+//! is what's trusted: whoever controls the repository controls the panels.
+//! The hash guards against damage, not attackers. Releases also carry
+//! GitHub's build provenance (`gh attestation verify`), which the panels
+//! don't check: it would only prove the same thing, that the file came from
+//! this repository.
 
-use ed25519_dalek::Signature;
-pub use ed25519_dalek::VerifyingKey;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -81,6 +87,7 @@ impl Ord for Version {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Manifest {
     pub version: String,
+    pub variant: String,
     pub url: String,
     pub sha256: String,
     pub size: u32,
@@ -88,37 +95,28 @@ pub struct Manifest {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ManifestError {
-    BadSignatureEncoding,
-    BadSignature,
     BadJson(String),
+    /// Built for another board or flash layout.
+    WrongVariant(String),
     BadVersion,
     BadHash,
     TooLarge,
     InsecureUrl,
 }
 
-/// Largest image accepted (the OTA slots are 6 MiB, see partitions.csv).
-pub const MAX_IMAGE: u32 = 6 * 1024 * 1024;
-
-/// Verify `sig_hex` over `manifest_bytes`, then parse and sanity-check.
-pub fn verify_manifest(
-    manifest_bytes: &[u8],
-    sig_hex: &str,
-    key: &VerifyingKey,
-) -> Result<Manifest, ManifestError> {
-    let sig_bytes: [u8; 64] = hex::decode(sig_hex.trim())
-        .ok()
-        .and_then(|v| v.try_into().ok())
-        .ok_or(ManifestError::BadSignatureEncoding)?;
-    key.verify_strict(manifest_bytes, &Signature::from_bytes(&sig_bytes))
-        .map_err(|_| ManifestError::BadSignature)?;
+/// Parse and sanity-check a manifest for the image variant running here.
+/// `slot_size`: bytes available in the inactive OTA slot.
+pub fn parse_manifest(json: &[u8], variant: &str, slot_size: u32) -> Result<Manifest, ManifestError> {
     let m: Manifest =
-        serde_json::from_slice(manifest_bytes).map_err(|e| ManifestError::BadJson(e.to_string()))?;
+        serde_json::from_slice(json).map_err(|e| ManifestError::BadJson(e.to_string()))?;
+    if m.variant != variant {
+        return Err(ManifestError::WrongVariant(m.variant));
+    }
     Version::parse(&m.version).ok_or(ManifestError::BadVersion)?;
     if m.sha256.len() != 64 || hex::decode(&m.sha256).is_err() {
         return Err(ManifestError::BadHash);
     }
-    if m.size == 0 || m.size > MAX_IMAGE {
+    if m.size == 0 || m.size > slot_size {
         return Err(ManifestError::TooLarge);
     }
     if !m.url.starts_with("https://") {
@@ -127,19 +125,17 @@ pub fn verify_manifest(
     Ok(m)
 }
 
-/// Parse a hex public key (`LED_OTA_PUBKEY`).
-#[must_use]
-pub fn parse_pubkey(hex_key: &str) -> Option<VerifyingKey> {
-    let bytes: [u8; 32] = hex::decode(hex_key.trim()).ok()?.try_into().ok()?;
-    VerifyingKey::from_bytes(&bytes).ok()
-}
-
 /// Should we install `manifest` over the running `current` version?
+/// `attempted` is the last version installed here: still not running it
+/// means it was rolled back, so wait for the next one.
 #[must_use]
-pub fn should_update(current: &str, manifest: &Manifest) -> bool {
+pub fn should_update(current: &str, attempted: Option<&str>, manifest: &Manifest) -> bool {
+    if attempted == Some(manifest.version.as_str()) {
+        return false;
+    }
     match (Version::parse(current), Version::parse(&manifest.version)) {
         (Some(c), Some(n)) => n > c,
-        // Unparseable running version (a local dev build): never auto-update.
+        // Unparseable running version: never auto-update.
         _ => false,
     }
 }
@@ -234,26 +230,23 @@ impl BootCheck {
 
 /// When to check GitHub for an update.
 pub const FIRST_CHECK_MS: u64 = 2 * 60_000;
-pub const CHECK_PERIOD_MS: u64 = 6 * 3_600_000;
+pub const CHECK_PERIOD_MS: u64 = 3_600_000;
 
-/// Default manifest location (overridable at build time).
-pub const DEFAULT_MANIFEST_URL: &str =
-    "https://github.com/ziyadedher/led/releases/latest/download/fw-manifest.json";
+/// Where the newest release's manifest for `variant` is.
+#[must_use]
+pub fn manifest_url(variant: &str) -> String {
+    format!("https://github.com/ziyadedher/led/releases/latest/download/led-firmware-{variant}.json")
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
     use proptest::prelude::*;
-
-    fn key() -> SigningKey {
-        SigningKey::from_bytes(&[7u8; 32])
-    }
 
     fn manifest_json(version: &str, image: &[u8]) -> Vec<u8> {
         let hash = hex::encode(Sha256::digest(image));
         format!(
-            "{{\"version\":\"{version}\",\"url\":\"https://example.com/fw.bin\",\"sha256\":\"{hash}\",\"size\":{}}}",
+            "{{\"version\":\"{version}\",\"variant\":\"rev0.1-16mb\",\"url\":\"https://example.com/fw.bin\",\"sha256\":\"{hash}\",\"size\":{}}}",
             image.len()
         )
         .into_bytes()
@@ -275,57 +268,56 @@ mod tests {
 
     #[test]
     fn update_only_to_newer_releases() {
-        let m = |v: &str| Manifest { version: v.into(), url: String::new(), sha256: String::new(), size: 1 };
-        assert!(should_update("1.2.1", &m("1.3.0")));
-        assert!(!should_update("1.3.0", &m("1.3.0")));
-        assert!(!should_update("1.3.0", &m("1.2.9")));
-        // A dirty dev build of the same version doesn't re-install it...
-        assert!(!should_update("1.3.0-dirty", &m("1.2.0")));
-        // ...but a release of the same number counts as newer than -dirty.
-        assert!(should_update("1.3.0-dirty", &m("1.3.0")));
-        assert!(!should_update("local", &m("9.9.9")));
+        let m = |v: &str| Manifest {
+            version: v.into(),
+            variant: String::new(),
+            url: String::new(),
+            sha256: String::new(),
+            size: 1,
+        };
+        assert!(should_update("1.2.1", None, &m("1.3.0")));
+        assert!(!should_update("1.3.0", None, &m("1.3.0")));
+        assert!(!should_update("1.3.0", None, &m("1.2.9")));
+        assert!(!should_update("1.3.0-dirty", None, &m("1.2.0")));
+        assert!(should_update("1.3.0-dirty", None, &m("1.3.0")));
+        assert!(!should_update("local", None, &m("9.9.9")));
+        // Rolled back from 1.3.0: wait for 1.3.1.
+        assert!(!should_update("1.2.1", Some("1.3.0"), &m("1.3.0")));
+        assert!(should_update("1.2.1", Some("1.3.0"), &m("1.3.1")));
     }
 
     #[test]
-    fn signed_manifest_round_trip() {
-        let sk = key();
+    fn manifest_round_trip() {
         let img = b"firmware image bytes";
-        let json = manifest_json("1.3.0", img);
-        let sig = hex::encode(sk.sign(&json).to_bytes());
-        let pk_hex = hex::encode(sk.verifying_key().to_bytes());
-        let pk = parse_pubkey(&pk_hex).unwrap();
-        let m = verify_manifest(&json, &sig, &pk).unwrap();
+        let m = parse_manifest(&manifest_json("1.3.0", img), "rev0.1-16mb", 1 << 20).unwrap();
         assert_eq!(m.version, "1.3.0");
         let mut v = ImageVerifier::new(&m).unwrap();
         v.update(&img[..5]).unwrap();
         v.update(&img[5..]).unwrap();
         assert_eq!(v.finish(), Ok(()));
+        assert!(manifest_url("rev0.1-16mb").ends_with("/led-firmware-rev0.1-16mb.json"));
     }
 
     #[test]
-    fn tampering_is_rejected() {
-        let sk = key();
-        let pk = sk.verifying_key();
+    fn unsuitable_manifests_are_rejected() {
+        let parse = |json: &[u8], slot| parse_manifest(json, "rev0.1-16mb", slot);
         let json = manifest_json("1.3.0", b"img");
-        let sig = hex::encode(sk.sign(&json).to_bytes());
-        let mut evil = json.clone();
-        let pos = evil.iter().position(|&b| b == b'3').unwrap();
-        evil[pos] = b'9';
-        assert_eq!(verify_manifest(&evil, &sig, &pk), Err(ManifestError::BadSignature));
-        assert_eq!(verify_manifest(&json, "zz", &pk), Err(ManifestError::BadSignatureEncoding));
-        let other = SigningKey::from_bytes(&[9u8; 32]);
-        let sig2 = hex::encode(other.sign(&json).to_bytes());
-        assert_eq!(verify_manifest(&json, &sig2, &pk), Err(ManifestError::BadSignature));
-        // Valid signature over a manifest with an http URL.
-        let http = String::from_utf8(json).unwrap().replace("https://", "http://").into_bytes();
-        let sig3 = hex::encode(sk.sign(&http).to_bytes());
-        assert_eq!(verify_manifest(&http, &sig3, &pk), Err(ManifestError::InsecureUrl));
+        assert_eq!(
+            parse_manifest(&json, "devkitc-v1.0-8mb", 100),
+            Err(ManifestError::WrongVariant("rev0.1-16mb".into()))
+        );
+        assert_eq!(parse(&json, 2), Err(ManifestError::TooLarge));
+        let http = String::from_utf8(json).unwrap().replace("https://", "http://");
+        assert_eq!(parse(http.as_bytes(), 100), Err(ManifestError::InsecureUrl));
+        assert_eq!(parse(&manifest_json("latest", b"img"), 100), Err(ManifestError::BadVersion));
+        assert!(matches!(parse(b"<html>", 100), Err(ManifestError::BadJson(_))));
     }
 
     #[test]
     fn image_verifier_catches_size_and_hash() {
         let m = Manifest {
             version: "1.0.0".into(),
+            variant: String::new(),
             url: "https://x".into(),
             sha256: hex::encode(Sha256::digest(b"abc")),
             size: 3,
@@ -361,7 +353,7 @@ mod tests {
 
         #[test]
         fn chunking_does_not_change_the_hash(img in proptest::collection::vec(any::<u8>(), 1..2000), cut in 0usize..2000) {
-            let m = Manifest { version: "1.0.0".into(), url: "https://x".into(), sha256: hex::encode(Sha256::digest(&img)), size: img.len() as u32 };
+            let m = Manifest { version: "1.0.0".into(), variant: String::new(), url: "https://x".into(), sha256: hex::encode(Sha256::digest(&img)), size: img.len() as u32 };
             let cut = cut.min(img.len());
             let mut v = ImageVerifier::new(&m).unwrap();
             v.update(&img[..cut]).unwrap();

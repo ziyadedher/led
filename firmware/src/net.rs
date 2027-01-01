@@ -32,6 +32,11 @@ impl Http {
         Self { conn: None, follow_all: true }
     }
 
+    /// Drop the kept-alive connection (and its TLS buffers).
+    pub fn close(&mut self) {
+        self.conn = None;
+    }
+
     fn connection(&mut self) -> Result<&mut EspHttpConnection> {
         if self.conn.is_none() {
             self.conn = Some(EspHttpConnection::new(&Configuration {
@@ -165,6 +170,21 @@ impl Settings {
             password: self.get("pass").unwrap_or_default(),
             panel: self.get("panel").filter(|s| !s.is_empty()),
         }
+    }
+
+    /// Keep a compiled-in panel name: release images carry none, so an
+    /// update would otherwise forget it.
+    pub fn save_panel(&self, name: &str) -> Result<()> {
+        Ok(self.nvs.set_str("panel", name)?)
+    }
+
+    /// The last version an update installed, whether or not it stuck.
+    pub fn attempted_update(&self) -> Option<String> {
+        self.get("ota_tried")
+    }
+
+    pub fn set_attempted_update(&self, version: &str) -> Result<()> {
+        Ok(self.nvs.set_str("ota_tried", version)?)
     }
 
     pub fn save(&self, c: &fw_core::provision::Credentials) -> Result<()> {

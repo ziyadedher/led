@@ -151,7 +151,15 @@ fw-test:
     cargo clippy -p fw-core --all-targets --no-deps -- -D warnings
     cargo +esp check -p display-core -p fw-core --target xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort
 
-# Build a fleet OTA image + signed manifest into dist/ (needs
-# LED_OTA_PUBKEY and LED_OTA_SIGNING_KEY).
-fw-release:
-    scripts/fw.sh release
+# Publish main as a release: tags it, GitHub Actions builds the firmware,
+# and every ESP32 panel installs it within the hour.
+release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git fetch -q origin main --tags
+    [ -z "$(git status --porcelain)" ] || { echo "ERROR: uncommitted changes" >&2; exit 1; }
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "ERROR: not on the latest main" >&2; exit 1; }
+    v="v$(awk -F\" '/^\[workspace\.package\]/{f=1} f && /^version =/{print $2; exit}' Cargo.toml)"
+    git rev-parse -q --verify "refs/tags/$v" >/dev/null && { echo "ERROR: $v is already released; bump the version" >&2; exit 1; }
+    git tag "$v" && git push origin "$v"
+    echo "Building $v: gh run watch, or https://github.com/ziyadedher/led/actions"

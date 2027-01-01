@@ -8,8 +8,8 @@ use crate::shared::now_us;
 /// Log period; a scene change also closes the running interval.
 const PERIOD_US: u64 = 30_000_000;
 /// Threads whose unused stack is worth watching.
-const THREADS: [&core::ffi::CStr; 7] =
-    [c"display", c"main", c"sync", c"realtime", c"controls", c"improv", c"websocket_task"];
+const THREADS: [&core::ffi::CStr; 8] =
+    [c"display", c"main", c"sync", c"realtime", c"controls", c"improv", c"ota", c"websocket_task"];
 
 #[derive(Default)]
 struct Timing {

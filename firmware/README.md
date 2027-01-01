@@ -68,7 +68,7 @@ straight-from-the-spec reference encoder and a panel simulator (see Tests).
 | controls | 0 | encoder/toggle polled at 1 kHz, CC sense at 20 Hz, status LED |
 | sync | 0 | Supabase PostgREST via `fw_core::sync::SyncMachine` |
 | realtime | 0 | Supabase Realtime websocket: nudges sync, forwards reactions/doodles |
-| ota | 0 | update check (2 min after boot, then every 6 h) |
+| ota | 0 | update check (2 min after boot, then hourly) |
 | improv | 0 | Improv Serial on the USB console |
 | main | 0 | Wi-Fi supervisor: station, setup AP + portal, SNTP |
 
@@ -146,8 +146,7 @@ ones from `dash/.env.local`, else sops/tofu):
 | `LED_SUPPLY_MA` | `4000` | Budget when CC can't tell |
 | `LED_PANEL_FULL_WHITE_MA` | `2500` | Current model, see above |
 | `LED_ENCODER_STEPS` | `4` | Quadrature transitions per detent |
-| `LED_OTA_PUBKEY` | - | Ed25519 public key (hex); unset = OTA off |
-| `LED_OTA_MANIFEST_URL` | GitHub `releases/latest/download/fw-manifest.json` | |
+| `LED_VARIANT` | board + flash size | Which release updates the image; set by `scripts/fw.sh`, unset = no updates |
 | `LED_WIFI_SSID`, `LED_WIFI_PASSWORD` | - | Dev convenience only |
 
 Release images bake in the Supabase URL and anon key (the same anon key the
@@ -169,21 +168,28 @@ Credentials and the panel name live in NVS (namespace `led`).
   are saved and then reboots, rather than after a test connection; bad
   credentials land back in setup.
 
-## OTA
+## Updates
 
-1. `cargo run -p fw-core --example ota_sign -- keygen` once; keep
-   `LED_OTA_SIGNING_KEY` in sops, build the fleet with `LED_OTA_PUBKEY`.
-2. `just fw-release` builds a panel-agnostic image and writes
-   `dist/{led-firmware.bin, fw-manifest.json, fw-manifest.json.sig}`; upload
-   them to the GitHub release `v<version>`.
-3. Panels fetch the manifest + signature, verify the Ed25519 signature, and
-   only if the version is newer stream the image into the inactive slot,
-   checking size and SHA-256 before switching. Unparseable local versions
-   (dev builds) never auto-update.
-4. The new image boots `PENDING_VERIFY` and marks itself valid after 100
-   rendered frames and a successful Supabase pull (frames alone without Wi-Fi
-   credentials). Otherwise, after 5 minutes, or on any crash before that, the
-   bootloader rolls back.
+1. Bump the version, merge, then `just release` on main. It pushes a `v*` tag;
+   GitHub Actions (`.github/workflows/release.yml`) builds every variant
+   (board + flash size) and publishes them as a GitHub release with build
+   provenance. Nothing is built or kept on your computer.
+2. Panels check `releases/latest` 2 minutes after boot, then hourly. If their
+   variant's manifest names a newer version, they stream the image into the
+   inactive slot and check its size and SHA-256 before switching. Sync and
+   live updates pause meanwhile: a third TLS connection doesn't fit without
+   PSRAM.
+3. The new image marks itself valid after 100 rendered frames and a successful
+   Supabase pull (frames alone without Wi-Fi credentials). Otherwise, after 5
+   minutes, or on a crash before that, the bootloader goes back to the old
+   image, which then skips that version.
+
+There's no signing key: panels trust HTTPS and this repository, so protect the
+GitHub account. To check a file by hand:
+`gh attestation verify led-firmware-rev0.1-16mb.bin --repo ziyadedher/led`.
+
+Images built with `just fw-flash` update too, once a newer version is
+released. The panel name is kept in NVS, because release images carry none.
 
 `just fw-flash` writes the bootloader built from our `sdkconfig` (rollback
 enabled), not espflash's bundled one.
@@ -210,8 +216,8 @@ just fw-soak PANEL  # show every scene on a real panel: speed, memory, restarts
   backoff, control writes, SNTP gating;
 * CC thresholds, debouncing, the current model never exceeding the budget;
 * quadrature decoding under bounce and noise, press gestures;
-* OTA signature tampering, version ordering, streaming hash checks, rollback
-  decisions; Improv framing under log noise and byte-at-a-time delivery.
+* update manifests (wrong board, size, URL), version ordering, streaming hash
+  checks, rollback decisions; Improv framing under log noise and byte-at-a-time delivery.
 
 Nothing touches the real Supabase. CI (`.github/workflows/firmware.yml`) runs
 the host tests and clippy, type-checks display-core + fw-core for

@@ -21,7 +21,8 @@ pub fn run(shared: Arc<Shared>, cfg: Config, nudge_rx: Receiver<()>, patch_rx: R
         while let Ok(p) = patch_rx.try_recv() {
             machine.queue_patch(p);
         }
-        if !shared.wifi_up.load(Ordering::Relaxed) {
+        if !shared.online() {
+            http.close();
             std::thread::sleep(Duration::from_millis(500));
             continue;
         }

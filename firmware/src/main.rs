@@ -65,9 +65,10 @@ fn main() -> Result<()> {
     let cfg = config::build();
     let board = cfg.board;
     log::info!(
-        "led-firmware {} on {} (panel {:?}, PCLK div {}, color order {:?})",
+        "led-firmware {} on {} (updates: {}, panel {:?}, PCLK div {}, color order {:?})",
         fw_core::driver_version(),
         board.name,
+        cfg.variant.unwrap_or("off"),
         cfg.panel,
         cfg.clk_div,
         cfg.color_order
@@ -88,6 +89,9 @@ fn main() -> Result<()> {
         .map(|s| (s, stored.password.clone()))
         .or_else(|| cfg.wifi.map(|(s, p)| (s.to_string(), p.to_string())));
     let panel_name = stored.panel.clone().unwrap_or_else(|| cfg.panel.to_string());
+    if stored.panel.is_none() && !panel_name.is_empty() {
+        settings.lock().unwrap().save_panel(&panel_name)?;
+    }
     // No Supabase compiled in = the offline bring-up image: no network
     // at all, the knob walks through test patterns and scenes.
     let offline = cfg.supabase_url.is_empty() || cfg.anon_key.is_empty();
@@ -147,8 +151,8 @@ fn main() -> Result<()> {
     spawn(c"controls", Core::Core0, 10, 5 * 1024, move || controls::run(s, patch_tx, c));
 
     if ota::pending_verify() {
-        let s = shared.clone();
-        spawn(c"bootcheck", Core::Core0, 5, 4 * 1024, move || ota::run_boot_check(s));
+        let (s, st) = (shared.clone(), settings.clone());
+        spawn(c"bootcheck", Core::Core0, 5, 4 * 1024, move || ota::run_boot_check(s, st));
     }
 
     let info = [
@@ -174,11 +178,9 @@ fn main() -> Result<()> {
         spawn(c"realtime", Core::Core0, 7, 7 * 1024, move || realtime::run(s, url, key, nudge_tx, live_tx));
     }
 
-    if let Some(key) = cfg.ota_pubkey {
-        let s = shared.clone();
-        spawn(c"ota", Core::Core0, 3, 16 * 1024, move || ota::run_updates(s, cfg.manifest_url, key));
-    } else {
-        log::info!("ota: no LED_OTA_PUBKEY compiled in; updates disabled");
+    if let Some(variant) = cfg.variant {
+        let (s, st) = (shared.clone(), settings.clone());
+        spawn(c"ota", Core::Core0, 3, 10 * 1024, move || ota::run_updates(s, st, variant));
     }
 
     wifi::Supervisor::new(

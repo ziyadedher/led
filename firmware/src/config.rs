@@ -22,8 +22,9 @@ pub struct BuildConfig {
     pub supply_ma: u32,
     pub model: CurrentModel,
     pub encoder_steps: u8,
-    pub ota_pubkey: Option<&'static str>,
-    pub manifest_url: &'static str,
+    /// Which release image updates this one (scripts/fw.sh sets it);
+    /// `None` = no updates.
+    pub variant: Option<&'static str>,
     /// Optional compiled-in Wi-Fi for development (NVS wins).
     pub wifi: Option<(&'static str, &'static str)>,
 }
@@ -58,9 +59,7 @@ pub fn build() -> BuildConfig {
         supply_ma: num(option_env!("LED_SUPPLY_MA"), 4000u32),
         model,
         encoder_steps: num(option_env!("LED_ENCODER_STEPS"), 4u8),
-        ota_pubkey: nonempty(option_env!("LED_OTA_PUBKEY")),
-        manifest_url: nonempty(option_env!("LED_OTA_MANIFEST_URL"))
-            .unwrap_or(fw_core::ota::DEFAULT_MANIFEST_URL),
+        variant: nonempty(option_env!("LED_VARIANT")),
         wifi: nonempty(option_env!("LED_WIFI_SSID"))
             .map(|s| (s, option_env!("LED_WIFI_PASSWORD").unwrap_or(""))),
     }
