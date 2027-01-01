@@ -1,20 +1,23 @@
-//! OTA: signed-manifest update check against GitHub Releases, and boot
-//! validation with rollback. Policy and verification: fw_core::ota.
+//! Updates from GitHub Releases, and boot validation with rollback.
+//! Policy and verification: fw_core::ota.
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use esp_idf_svc::ota::EspOta;
 use esp_idf_svc::sys;
 use fw_core::ota::{
-    parse_pubkey, should_update, verify_manifest, BootCheck, BootVerdict, ImageVerifier,
+    manifest_url, parse_manifest, should_update, BootCheck, BootVerdict, ImageVerifier,
     CHECK_PERIOD_MS, FIRST_CHECK_MS,
 };
 
-use crate::net::Http;
-use crate::shared::{now_ms, Shared};
+use crate::net::{Http, Settings};
+use crate::shared::{now_ms, restart, Shared};
+
+/// Time for sync and realtime to hang up before a check.
+const SETTLE: Duration = Duration::from_secs(3);
 
 /// Whether the running image still has to prove itself.
 pub fn pending_verify() -> bool {
@@ -28,7 +31,7 @@ pub fn pending_verify() -> bool {
 }
 
 /// Boot validation thread: mark valid once healthy, else roll back.
-pub fn run_boot_check(shared: Arc<Shared>) {
+pub fn run_boot_check(shared: Arc<Shared>, settings: Arc<Mutex<Settings>>) {
     let check = BootCheck::default();
     log::warn!("ota: new image pending verification (rollback in {} s if unhealthy)", check.deadline_ms / 1000);
     loop {
@@ -43,6 +46,9 @@ pub fn run_boot_check(shared: Arc<Shared>) {
             BootVerdict::MarkValid => {
                 // SAFETY: plain FFI.
                 unsafe { sys::esp_ota_mark_app_valid_cancel_rollback() };
+                // It stuck: forget the attempt, so going back to an older
+                // version over USB doesn't block this one.
+                let _ = settings.lock().unwrap().set_attempted_update("");
                 log::info!("ota: image marked valid");
                 return;
             }
@@ -56,87 +62,81 @@ pub fn run_boot_check(shared: Arc<Shared>) {
     }
 }
 
-/// Periodic update check. Disabled when no public key was compiled in.
-pub fn run_updates(shared: Arc<Shared>, manifest_url: &'static str, pubkey_hex: &'static str) {
-    let Some(key) = parse_pubkey(pubkey_hex) else {
-        log::error!("ota: LED_OTA_PUBKEY invalid; updates disabled");
-        return;
-    };
+/// Periodic update check.
+pub fn run_updates(shared: Arc<Shared>, settings: Arc<Mutex<Settings>>, variant: &'static str) {
     std::thread::sleep(Duration::from_millis(FIRST_CHECK_MS));
     loop {
         if shared.wifi_up.load(Ordering::Relaxed) {
-            match check_and_install(&shared, manifest_url, &key) {
+            shared.network_busy.store(true, Ordering::Relaxed);
+            std::thread::sleep(SETTLE);
+            match check_and_install(&shared, &settings, variant) {
                 Ok(false) => log::info!("ota: up to date ({})", fw_core::VERSION),
                 Ok(true) => {
                     log::info!("ota: update installed, rebooting");
-                    std::thread::sleep(Duration::from_millis(500));
-                    // SAFETY: plain FFI.
-                    unsafe { sys::esp_restart() };
+                    restart();
                 }
-                Err(e) => log::warn!("ota: check failed: {e:#}"),
+                Err(e) => log::warn!("ota: {e:#}"),
             }
             shared.updating.store(false, Ordering::Relaxed);
+            shared.network_busy.store(false, Ordering::Relaxed);
         }
         std::thread::sleep(Duration::from_millis(CHECK_PERIOD_MS));
     }
 }
 
-fn fetch(http: &mut Http, url: &str, max: usize) -> Result<Vec<u8>> {
+fn fetch_manifest(http: &mut Http, url: &str) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let status = http.stream(url, |chunk| {
-        if out.len() + chunk.len() > max {
-            bail!("{url}: larger than {max} bytes");
+        if out.len() + chunk.len() > 4096 {
+            bail!("too large");
         }
         out.extend_from_slice(chunk);
         Ok(())
     })?;
     if !(200..300).contains(&status) {
-        bail!("{url}: HTTP {status}");
+        bail!("HTTP {status}");
     }
     Ok(out)
 }
 
-fn check_and_install(
-    shared: &Shared,
-    manifest_url: &str,
-    key: &ed25519_dalek_key::VerifyingKey,
-) -> Result<bool> {
+fn check_and_install(shared: &Shared, settings: &Mutex<Settings>, variant: &str) -> Result<bool> {
     let mut http = Http::with_redirects();
-    let manifest = fetch(&mut http, manifest_url, 4096).context("manifest")?;
-    let sig = fetch(&mut http, &format!("{manifest_url}.sig"), 512).context("signature")?;
-    let m = verify_manifest(&manifest, &String::from_utf8_lossy(&sig), key)
-        .map_err(|e| anyhow::anyhow!("manifest rejected: {e:?}"))?;
-    if !should_update(fw_core::VERSION, &m) {
+    let url = manifest_url(variant);
+    let json = fetch_manifest(&mut http, &url).with_context(|| format!("manifest {url}"))?;
+    // SAFETY: FFI; partition entries are static, NULL if there is no slot.
+    let slot = unsafe { sys::esp_ota_get_next_update_partition(core::ptr::null()).as_ref() }
+        .context("no update slot")?
+        .size;
+    let m = parse_manifest(&json, variant, slot).map_err(|e| anyhow::anyhow!("manifest rejected: {e:?}"))?;
+    let attempted = settings.lock().unwrap().attempted_update();
+    if !should_update(fw_core::VERSION, attempted.as_deref(), &m) {
         return Ok(false);
     }
+
     log::info!("ota: installing {} ({} bytes) from {}", m.version, m.size, m.url);
     shared.updating.store(true, Ordering::Relaxed);
+    // The image comes from the same host: reconnect rather than hold two.
+    http.close();
     let mut verifier = ImageVerifier::new(&m).context("manifest hash")?;
     let mut ota = EspOta::new()?;
     let mut update = ota.initiate_update()?;
-    let status = http.stream(&m.url, |chunk| {
-        verifier.update(chunk).map_err(|e| anyhow::anyhow!("{e:?}"))?;
-        update.write(chunk)?;
-        Ok(())
-    });
-    let ok = match status {
-        Ok(s) if (200..300).contains(&s) => verifier.finish().map_err(|e| anyhow::anyhow!("{e:?}")),
-        Ok(s) => Err(anyhow::anyhow!("image: HTTP {s}")),
-        Err(e) => Err(e),
-    };
-    match ok {
-        Ok(()) => {
-            update.complete()?;
-            Ok(true)
-        }
-        Err(e) => {
-            let _ = update.abort();
-            Err(e)
-        }
+    let written = http
+        .stream(&m.url, |chunk| {
+            verifier.update(chunk).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            update.write(chunk)?;
+            Ok(())
+        })
+        .and_then(|status| match status {
+            200..=299 => verifier.finish().map_err(|e| anyhow::anyhow!("{e:?}")),
+            s => Err(anyhow::anyhow!("HTTP {s}")),
+        });
+    if let Err(e) = written {
+        let _ = update.abort();
+        return Err(e.context("image"));
     }
-}
-
-/// fw-core re-exports the key type via ed25519-dalek; alias the path.
-mod ed25519_dalek_key {
-    pub use fw_core::ota::VerifyingKey;
+    // Before switching: if the new image can't even boot, the rollback
+    // must already know not to fetch it again.
+    settings.lock().unwrap().set_attempted_update(&m.version)?;
+    update.complete()?;
+    Ok(true)
 }

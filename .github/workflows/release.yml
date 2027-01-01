@@ -1,0 +1,94 @@
+# Firmware releases. Pushing a `v*` tag (`just release`) builds every
+# variant and publishes them together; panels find them through
+# `releases/latest` (crates/fw-core/src/ota.rs). Run by hand, or on a PR
+# that touches it, it only builds.
+#
+# SUPABASE_URL / SUPABASE_ANON_KEY are repository variables, not secrets:
+# they're the ones the dash sends to every browser.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/release.yml", "scripts/fw.sh", "firmware/sdkconfig.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # provenance
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: rev0.1, flash: 16mb }
+          - { board: devkitc-v1.0, flash: 8mb }
+    env:
+      LED_BOARD: ${{ matrix.board }}
+      LED_FLASH: ${{ matrix.flash }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          version=$(awk -F\" '/^\[workspace\.package\]/{f=1} f && /^version =/{print $2; exit}' Cargo.toml)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME, but the version is $version"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::not on main"; exit 1; }
+      - name: check the configuration
+        run: |
+          [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ] || { echo "::error::repository variables SUPABASE_URL / SUPABASE_ANON_KEY are not set"; exit 1; }
+      - uses: esp-rs/xtensa-toolchain@v1.5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          default: false
+          buildtargets: esp32s3
+          ldproxy: true
+          version: "1.88.0.0" # as in firmware.yml
+      - name: cache ESP-IDF
+        uses: actions/cache@v4
+        with:
+          path: ~/.espressif
+          key: espidf-${{ runner.os }}-${{ hashFiles('firmware/.cargo/config.toml', 'firmware/Cargo.lock', 'firmware/sdkconfig.defaults') }}
+          restore-keys: espidf-${{ runner.os }}-
+      - name: install espflash
+        run: cargo +stable install espflash --locked --version ^4 --quiet
+      - name: build
+        run: scripts/fw.sh release
+      - uses: actions/attest-build-provenance@v4
+        if: github.event_name != 'pull_request'
+        with:
+          subject-path: dist/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: led-firmware-${{ matrix.board }}-${{ matrix.flash }}
+          path: dist/
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      # All files in one go: panels must never see half a release.
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}

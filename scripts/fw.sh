@@ -3,7 +3,7 @@
 #
 #   scripts/fw.sh build   [panel]          build (release profile)
 #   scripts/fw.sh flash   [panel] [port]   build, flash over USB, open monitor
-#   scripts/fw.sh release                  build a fleet image + signed OTA manifest in dist/
+#   scripts/fw.sh release                  build a release image + update manifest in dist/
 #
 # The Supabase URL + anon key come from the environment, else from
 # dash/.env.local (they're the dash's public ones), else from the
@@ -13,7 +13,7 @@
 #
 # Other build-time knobs (all optional): LED_BOARD (devkitc | rev0.1),
 # LED_COLOR_ORDER, LED_HUB75_CLK_DIV, LED_GAMMA, LED_SUPPLY_MA,
-# LED_PANEL_FULL_WHITE_MA, LED_ENCODER_STEPS, LED_OTA_PUBKEY,
+# LED_PANEL_FULL_WHITE_MA, LED_ENCODER_STEPS,
 # LED_WIFI_SSID / LED_WIFI_PASSWORD (dev only; provisioning is the
 # normal path). See firmware/README.md.
 set -euo pipefail
@@ -87,6 +87,8 @@ build() {
     setup_toolchain
     setup_secrets
     export LED_PANEL="$panel"
+    # Which release updates this image. Same board, same flash layout.
+    export LED_VARIANT="${LED_BOARD:-devkitc}-$FLASH"
     (cd "$FW" && cargo build --release)
     espflash save-image --chip esp32s3 --flash-size "$FLASH" --partition-table "$PARTS" \
         "$ELF" "$BIN" >/dev/null
@@ -115,24 +117,23 @@ case "$cmd" in
         espflash flash "${args[@]}" "$ELF"
         ;;
     release)
-        # One image for the whole fleet: no panel name baked in (set it
-        # during provisioning; it lives in NVS).
+        # What .github/workflows/release.yml runs per variant. No panel
+        # name baked in: it lives in NVS.
         panel=""
-        : "${LED_OTA_PUBKEY:?set LED_OTA_PUBKEY (cargo run -p fw-core --example ota_sign -- keygen)}"
-        : "${LED_OTA_SIGNING_KEY:?set LED_OTA_SIGNING_KEY}"
         build
+        [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ] \
+            || { echo "ERROR: a release image needs SUPABASE_URL and SUPABASE_ANON_KEY" >&2; exit 1; }
         version=$(awk -F\" '/^\[workspace\.package\]/{f=1} f && /^version =/{print $2; exit}' "$REPO_ROOT/Cargo.toml")
         dist="$REPO_ROOT/dist"
+        name="led-firmware-$LED_VARIANT"
         mkdir -p "$dist"
-        cp "$BIN" "$dist/led-firmware.bin"
-        sha=$(sha256sum "$dist/led-firmware.bin" | cut -d' ' -f1)
-        size=$(stat -c %s "$dist/led-firmware.bin")
-        url="https://github.com/ziyadedher/led/releases/download/v${version}/led-firmware.bin"
-        printf '{"version":"%s","url":"%s","sha256":"%s","size":%s}' "$version" "$url" "$sha" "$size" > "$dist/fw-manifest.json"
-        (cd "$REPO_ROOT" && cargo run -q -p fw-core --example ota_sign -- sign "$dist/fw-manifest.json") > "$dist/fw-manifest.json.sig"
-        (cd "$REPO_ROOT" && cargo run -q -p fw-core --example ota_sign -- verify "$dist/fw-manifest.json" "$(cat "$dist/fw-manifest.json.sig")" "$LED_OTA_PUBKEY")
-        echo "Upload dist/{led-firmware.bin,fw-manifest.json,fw-manifest.json.sig} to release v${version}:"
-        echo "  gh release upload v${version} dist/led-firmware.bin dist/fw-manifest.json dist/fw-manifest.json.sig"
+        cp "$BIN" "$dist/$name.bin"
+        jq -n --arg version "$version" --arg variant "$LED_VARIANT" \
+            --arg url "https://github.com/ziyadedher/led/releases/download/v$version/$name.bin" \
+            --arg sha256 "$(sha256sum "$dist/$name.bin" | cut -d' ' -f1)" \
+            --argjson size "$(stat -c %s "$dist/$name.bin")" \
+            '{$version, $variant, $url, $sha256, $size}' > "$dist/$name.json"
+        cat "$dist/$name.json"
         ;;
     *)
         echo "usage: $0 build|flash|release [panel] [port]" >&2

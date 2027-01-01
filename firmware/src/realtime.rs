@@ -1,7 +1,6 @@
 //! Supabase Realtime over the esp_websocket_client component.
 //! Protocol logic (join, heartbeat, echo filtering): fw_core::realtime.
 
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,7 +38,7 @@ pub fn run(
     };
     loop {
         let panel_id = shared.panel_id.lock().unwrap().clone();
-        if panel_id.is_empty() || !shared.wifi_up.load(Ordering::Relaxed) {
+        if panel_id.is_empty() || !shared.online() {
             std::thread::sleep(Duration::from_secs(1));
             continue;
         }
@@ -158,6 +157,9 @@ fn session(
             }
         } else if liveness.tick(now_ms()) == Tick::Reconnect {
             anyhow::bail!("connect timed out");
+        }
+        if !shared.online() {
+            return Ok(());
         }
         // Reconnect if the panel was re-resolved (row recreated).
         if *shared.panel_id.lock().unwrap() != panel_id {

@@ -49,6 +49,9 @@ pub struct Shared {
     pub setup_active: AtomicBool,
     pub wifi_up: AtomicBool,
     pub updating: AtomicBool,
+    /// An update check is running: the other threads drop their
+    /// connections, because three TLS sessions don't fit without PSRAM.
+    pub network_busy: AtomicBool,
     /// 0 = no pull yet, 1 = last request ok, 2 = last request failed.
     pub sync_state: AtomicU8,
     /// Resolved panel id (empty until sync resolves it).
@@ -77,6 +80,7 @@ impl Shared {
             setup_active: AtomicBool::new(false),
             wifi_up: AtomicBool::new(false),
             updating: AtomicBool::new(false),
+            network_busy: AtomicBool::new(false),
             sync_state: AtomicU8::new(0),
             panel_id: Mutex::new(String::new()),
             held_last_updated: Mutex::new(String::new()),
@@ -87,6 +91,11 @@ impl Shared {
             want_setup: AtomicBool::new(false),
             has_wifi_creds: AtomicBool::new(false),
         })
+    }
+
+    /// Whether sync and realtime may use the network.
+    pub fn online(&self) -> bool {
+        self.wifi_up.load(Ordering::Relaxed) && !self.network_busy.load(Ordering::Relaxed)
     }
 
     /// Status LED state, by priority.

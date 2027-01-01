@@ -28,8 +28,13 @@ pub struct ControlsConfig {
     pub board: Board,
     pub budget: BudgetConfig,
     pub encoder_steps: u8,
-    /// No Supabase: knob cycles local modes only.
-    pub offline: bool,
+    /// No Supabase: the knob walks through local patterns and scenes.
+    pub offline: Option<Offline>,
+}
+
+pub struct Offline {
+    /// Walk by itself until the knob is first touched.
+    pub demo: bool,
 }
 
 /// Time per scene in the offline image's demo.
@@ -175,9 +180,8 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
     let mut last_led = None;
     let mut gestures = Vec::new();
     let mut offline_mode = 0usize;
-    // Offline image with no knob wired: walk the patterns and scenes on
-    // its own until the knob is first touched.
-    let mut demo_at = cfg.offline.then(|| now_ms() + DEMO_MS);
+    let offline = cfg.offline.is_some();
+    let mut demo_at = cfg.offline.filter(|o| o.demo).map(|_| now_ms() + DEMO_MS);
     let mut cc_at = 0u64;
 
     loop {
@@ -190,7 +194,7 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
                 shared.want_setup.store(true, Ordering::Relaxed);
                 continue;
             }
-            if cfg.offline {
+            if offline {
                 if !matches!(g, Gesture::Toggle(_)) {
                     demo_at = None;
                 }
@@ -239,7 +243,7 @@ pub fn run(shared: Arc<Shared>, patch_tx: SyncSender<Patch>, cfg: ControlsConfig
 
         // The offline image never connects, so "connecting" would blink
         // forever; show a dim steady cyan instead.
-        let out = if cfg.offline {
+        let out = if offline {
             status::Output { level: 40, rgb: [0, 200, 255] }
         } else {
             status::output(shared.status(), now)

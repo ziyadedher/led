@@ -39,7 +39,7 @@ use display_core::{
     swarm::SwarmConfig,
     test::TestScene,
     tetris::TetrisSceneConfig,
-    text::{TextEntry, TextScene},
+    text::{MarqueeOptions, Rgb, TextEntry, TextEntryColor, TextEntryOptions, TextScene},
     warp::WarpScene,
     LocalTime, Mode,
 };
@@ -398,21 +398,24 @@ pub fn needs_psram(mode: &Mode) -> bool {
     matches!(mode, Mode::Physarum(_) | Mode::Rd(_) | Mode::Fluid(_))
 }
 
-/// Shown instead of a [`needs_psram`] scene on a board without it.
+/// Still lines of text, for messages from the firmware itself.
 #[must_use]
-pub fn low_memory_notice() -> Mode {
-    use display_core::text::{MarqueeOptions, Rgb, TextEntryColor, TextEntryOptions};
-    let line = |t: &str| TextEntry {
-        text: t.into(),
+pub fn notice(lines: &[&str], color: Rgb) -> Vec<TextEntry> {
+    let line = |t: &&str| TextEntry {
+        text: (*t).into(),
         options: TextEntryOptions {
-            color: TextEntryColor::Rgb(Rgb { r: 0xff, g: 0xb8, b: 0x4d }),
+            color: TextEntryColor::Rgb(color),
             marquee: MarqueeOptions { speed: 0 },
         },
     };
-    Mode::Text(TextScene {
-        entries: ["this scene", "needs more", "memory"].map(line).into(),
-        scroll: 0,
-    })
+    lines.iter().map(line).collect()
+}
+
+/// Shown instead of a [`needs_psram`] scene on a board without it.
+#[must_use]
+pub fn low_memory_notice() -> Mode {
+    let amber = Rgb { r: 0xff, g: 0xb8, b: 0x4d };
+    Mode::Text(TextScene { entries: notice(&["this scene", "needs more", "memory"], amber), scroll: 0 })
 }
 
 /// Next mode in [`CYCLE`] after `current` (first entry when `current`
