@@ -364,9 +364,9 @@ impl Encoder {
         assert_eq!(out.len(), FRAME_WORDS);
         // Latch + blank words. Control words come straight from the layout
         // (no 36 KiB template: RAM is tight on PSRAM-less boards).
-        for (buf, words) in out.chunks_exact_mut(DATA_WORDS).enumerate() {
-            for (col, w) in words.iter_mut().enumerate().skip(WIDTH) {
-                *w = Plan::data_control(buf, col);
+        for buf in 0..BUFFERS {
+            for col in WIDTH..DATA_WORDS {
+                out[buf * DATA_WORDS + col] = Plan::data_control(buf, col);
             }
         }
         let dim = u32::from(self.dim);
